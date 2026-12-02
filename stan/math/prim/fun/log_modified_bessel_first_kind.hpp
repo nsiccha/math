@@ -56,7 +56,6 @@ inline return_type_t<T1, T2, double> log_modified_bessel_first_kind(
 
   using boost::math::tools::evaluate_polynomial;
   using std::log;
-  using std::pow;
   using std::sqrt;
 
   using T = return_type_t<T1, T2, double>;
@@ -175,25 +174,22 @@ inline return_type_t<T1, T2, double> log_modified_bessel_first_kind(
            -5.843630344778927582e-02};
     return z + log(evaluate_polynomial(P, inv(z))) - multiply_log(0.5, z);
   }
-  if (z > 100) {
-    // Boost does something like this in asymptotic_bessel_i_large_x
-    T lim = pow((square(v) + 2.5) / (2 * z), 3) / 24;
-    if (lim < (EPSILON * 10)) {
-      T s = 1;
-      T mu = 4 * square(v);
-      T ex = 8 * z;
-      T num = mu - 1;
-      T denom = ex;
-      s -= num / denom;
-      num *= mu - 9;
-      denom *= ex * 2;
-      s += num / denom;
-      num *= mu - 25;
-      denom *= ex * 3;
-      s -= num / denom;
-      s = z - log(sqrt(z * TWO_PI)) + log(s);
-      return s;
+  if (z > 100 && v <= sqrt(z)) {
+    // DLMF 10.40.1 and 10.17.1: I_v(z) ~ exp(z) / sqrt(2*pi*z)
+    // times this series. For v^2 <= z and z > 100, twenty terms put
+    // truncation below double precision without substantial cancellation.
+    // A fixed number of terms also retains order derivatives at half-integer
+    // v, where a term's value can be zero while its derivative is not.
+    // Scale before multiplying to avoid overflow for very large z and v.
+    T inv_z = inv(z);
+    T mu_over_z = 4 * (v * inv_z) * v;
+    T term = 1;
+    T s = 1;
+    for (int k = 1; k <= 20; ++k) {
+      term *= (square(2.0 * k - 1) * inv_z - mu_over_z) / (8.0 * k);
+      s += term;
     }
+    return z - (0.5 * (LOG_TWO_PI + log(z)) - log(s));
   }
 
   return_type_t<T2> log_half_z = log(0.5 * z);
