@@ -79,6 +79,35 @@ TEST(MathFunctions, log_modified_bessel_first_kind_throw) {
   EXPECT_THROW(log_modified_bessel_first_kind(-2, 1), std::domain_error);
 }
 
+TEST(MathFunctions, log_modified_bessel_first_kind_large_argument) {
+  using stan::math::log_modified_bessel_first_kind;
+  // log(besseli(v, z)), evaluated with mpmath 1.3.0 at 80 decimal digits.
+  const double cases[][3] = {
+      {2, 1000, 995.6253078894531},
+      {2, 38416, 38409.80289799914},
+      {7, 38416, 38409.80231229806},
+      {16, 38416, 38409.79961807312},
+      {-1, 101, 97.76976979523602},
+      {-0.5, 101, 97.7735012083747},
+      {0.1, 101, 97.77469527048133},
+      {0.5, 101, 97.7735012083747},
+      {1.5, 101, 97.76355087752152},
+      {2.5, 101, 97.7436512158147},
+      {10, 100.001, 96.27863339088076},
+      {100, 10001, 9994.975882946515},
+      {1000, 1e6, 999991.6733061045}};
+  for (const auto& c : cases) {
+    SCOPED_TRACE(::testing::Message() << "v=" << c[0] << ", z=" << c[1]);
+    EXPECT_NEAR(c[2], log_modified_bessel_first_kind(c[0], c[1]),
+                2 * stan::math::EPSILON * std::abs(c[2]));
+  }
+  // Products such as 2*pi*z and v*v must not overflow in the expansion.
+  EXPECT_EQ(1e308, log_modified_bessel_first_kind(2, 1e308));
+  EXPECT_EQ(1e308, log_modified_bessel_first_kind(1e154, 1e308));
+  EXPECT_NEAR(995.6253078894531, log_modified_bessel_first_kind(2, 1000),
+              2e-13);
+}
+
 TEST(MathFunctions, log_modified_bessel_first_kind_vec) {
   auto f = [](const auto& x1, const auto& x2) {
     using stan::math::log_modified_bessel_first_kind;
