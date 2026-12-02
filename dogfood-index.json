@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "8223d306f45d6af8e03de74af37ef5fff6d20e2a"
+    "sha": "5ef8f8fe6e1186561b4b559b60af7e19ef008c10"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
   },
-  "prepared_at": "2026-12-02T13:02:46Z",
+  "prepared_at": "2026-12-02T15:07:25Z",
   "problems": [
     {
       "id": "dde-core",
@@ -169,12 +169,20 @@
             "original": [
               "8223d306f45d6af8e03de74af37ef5fff6d20e2a"
             ]
+          },
+          {
+            "sha": "6f8c78cc6b4d4c02a7482265439926399dd441a7",
+            "title": "Build owned Jacobian benchmarks through the current Math dependency contract",
+            "original": [
+              "6f8c78cc6b4d4c02a7482265439926399dd441a7"
+            ]
           }
         ],
-        "why_together": "The ODE overload introduces the shared Jacobian adapter. The remaining commits extend it to the other solver families and add derivative checks. Only the DDE overload requires the delay solver. The validation repairs and their regression tests correct nonfinite comparisons, integer Eigen column accounting, mixed tuple activity, and dimension checks in the shared helpers. The test-only commits correct reference cases and link the two RK45 regression targets with SUNDIALS on the ARKODE-based dogfood line."
+        "why_together": "The ODE overload introduces the shared Jacobian adapter. The remaining commits extend it to the other solver families and add derivative checks. Only the DDE overload requires the delay solver. The validation repairs and their regression tests correct nonfinite comparisons, integer Eigen column accounting, mixed tuple activity, and dimension checks in the shared helpers. The test-only commits correct reference cases and link the two RK45 regression targets with SUNDIALS on the ARKODE-based dogfood line. The owned benchmark build now consumes make/standalone and declares its SymPy generator dependency, eliminating obsolete Eigen paths and duplicated library lists."
       },
       "depends_on": [
-        "dde-core"
+        "dde-core",
+        "standalone-math-library-links"
       ],
       "requires": [],
       "validation": [
@@ -247,6 +255,17 @@
           ],
           "result": "passed",
           "detail": "All 17 focused tests passed on this dogfood merge, including ARKODE RK45 values, state and parameter gradients, nonfinite validation, mixed tuple activity, dimensions, and existing DDE Jacobian tests. The five Jacobian files are identical to the validated dde-solver repair; make/tests additionally links the two RK45 regressions with SUNDIALS. On its Stan Math 5.3.0 base, eight new regression tests failed and the tuple test failed to compile against the original headers, while the finite control passed; those negative controls were not repeated on dogfood. No full-suite, Torsten, alternate-platform or performance claim."
+        },
+        {
+          "base": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+          "native_build": "Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O0; SymPy 1.14.0 mpmath 1.3.0",
+          "tests": [
+            "benchmarks/ode_jacobian/gen_models.py",
+            "benchmarks/ode_jacobian/bench.cpp",
+            "benchmarks/ode_jacobian/bench_push.cpp"
+          ],
+          "result": "passed",
+          "detail": "Generated models using the declared current SymPy release and compiled/linked both programs using Math's current dependency settings, including Eigen 5.0.1 and ARKODE. Neither benchmark program was executed; existing numerical result files remain historical. SymPy 1.14.0 constrains mpmath below 1.4, and its supported resolver result was 1.3.0."
         }
       ]
     },
@@ -287,9 +306,16 @@
             "original": [
               "a7a77b5db4c6e29efba76c14ec1f66933dd20e31"
             ]
+          },
+          {
+            "sha": "b2269f8bb6d677d383025f96a6dcb39d3f9f9865",
+            "title": "Integrate the published Torsten audit lifetime and derivative fixes",
+            "original": [
+              "b2269f8bb6d677d383025f96a6dcb39d3f9f9865"
+            ]
           }
         ],
-        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules."
+        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge."
       },
       "depends_on": [
         "dde-core"
@@ -298,8 +324,8 @@
         {
           "name": "Embedded Torsten Math revision",
           "repo": "nsiccha/torsten_math",
-          "sha": "a70ec0ca6e960f2f202221ebce65f177f4d168bc",
-          "why": "The current Math subtree exactly matches this Torsten revision, the tip of the Torsten fork's dogfood branch. The torsten-solver-jacobians record identifies the import of the optional Jacobian interfaces, the torsten-rk45-step-limit-exception record the import of the recoverable-error fix, now upstream's, and the torsten-rk45-comparison-tests record the import of the rk45 test tolerances."
+          "sha": "23e48a00f39db22d178bf210cd7177e7274198b5",
+          "why": "The current Math subtree exactly matches this published Torsten revision, including the four December lifetime and derivative repairs. Earlier Jacobian, recoverable-error and RK45 tolerance changes are retained."
         },
         {
           "name": "Stan language signatures for the PMX DDE solver",
@@ -344,6 +370,18 @@
           ],
           "result": "passed",
           "detail": "12 tests passed. The original DDE dosing interface agrees with its reference values and derivatives."
+        },
+        {
+          "base": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+          "native_build": "Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1, Eigen 5.0.1, SUNDIALS 6.1.1 with ARKODE",
+          "tests": [
+            "stan/math/torsten/test/unit/pk_csda_test.cpp",
+            "stan/math/torsten/test/unit/pk_vars_test.cpp",
+            "stan/math/torsten/test/unit/model_solve_d_time_test.cpp",
+            "stan/math/torsten/test/unit/pmx_coupled_functor_lifetime_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 15 focused tests passed on this exact Math candidate: complex-step propagation and dimensions, distinct matrix operands, nested end-time derivatives, and coupled functor ownership. The imported subtree is byte-identical to published Torsten 23e48a0. This run does not repeat the component owner's separate 45-test and ten-baseline-control evidence, nor establish full-suite, MPI, sanitizer, alternate-platform or performance coverage."
         }
       ]
     },
@@ -1252,6 +1290,214 @@
           ],
           "result": "passed",
           "detail": "At s = 0.3 the array categorical statement gave the gradient NaN before and 0.12555748318834098 after, equal to the scalar statement. The multinomial statement gave NaN before and -0.02332755043497703 after. The log densities are unchanged. Both headers were byte-identical to develop's before the change and to the fix commit's after it."
+        }
+      ]
+    },
+    {
+      "id": "torsten-coupled-functor-lifetime",
+      "role": "fix",
+      "title": "Coupled PK/ODE models retain a destroyed factory functor",
+      "summary": "The coupled model factory passes its right-hand side by value, but the model retained a reference after the factory returned. The model now owns the functor.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "b2269f8bb6d677d383025f96a6dcb39d3f9f9865",
+            "title": "Integrate the published Torsten audit lifetime and derivative fixes",
+            "original": [
+              "b2269f8bb6d677d383025f96a6dcb39d3f9f9865"
+            ]
+          }
+        ],
+        "why_together": "Math consumes the component repair and its regression test through one exact subtree import. The independent component fix is identified under requires."
+      },
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten component repair",
+          "repo": "nsiccha/torsten_math",
+          "sha": "17df67de17a2abe266b439bac1984c5fb6c7c594",
+          "why": "The coupled model factory passes its right-hand side by value, but the model retained a reference after the factory returned. The model now owns the functor."
+        }
+      ],
+      "validation": [
+        {
+          "base": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+          "native_build": "Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1, Eigen 5.0.1, SUNDIALS 6.1.1 with ARKODE",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_coupled_functor_lifetime_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "4 tests passed on this exact Math candidate. The integration run contains 15 tests across the four affected files; no full-suite, MPI or performance claim."
+        }
+      ]
+    },
+    {
+      "id": "torsten-complex-step-chain-rule",
+      "role": "fix",
+      "title": "Complex-step callbacks lose outer adjoints and mishandle vector sizes",
+      "summary": "The scalar callback omitted the incoming adjoint. Directional derivatives allocated from input size instead of result size and did not validate the direction length. The repair preserves chain-rule scaling and checks the vector contracts.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "b2269f8bb6d677d383025f96a6dcb39d3f9f9865",
+            "title": "Integrate the published Torsten audit lifetime and derivative fixes",
+            "original": [
+              "b2269f8bb6d677d383025f96a6dcb39d3f9f9865"
+            ]
+          }
+        ],
+        "why_together": "Math consumes the component repair and its regression test through one exact subtree import. The independent component fix is identified under requires."
+      },
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten component repair",
+          "repo": "nsiccha/torsten_math",
+          "sha": "813a1784b7f366f9fc469019ddb8bac08dc44db9",
+          "why": "The scalar callback omitted the incoming adjoint. Directional derivatives allocated from input size instead of result size and did not validate the direction length. The repair preserves chain-rule scaling and checks the vector contracts."
+        }
+      ],
+      "validation": [
+        {
+          "base": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+          "native_build": "Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1, Eigen 5.0.1, SUNDIALS 6.1.1 with ARKODE",
+          "tests": [
+            "stan/math/torsten/test/unit/pk_csda_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "6 tests passed on this exact Math candidate. The integration run contains 15 tests across the four affected files; no full-suite, MPI or performance claim."
+        }
+      ]
+    },
+    {
+      "id": "torsten-nested-end-time-gradient",
+      "role": "fix",
+      "title": "model_solve_d extracts the end-time gradient from the wrong autodiff scope",
+      "summary": "model_solve_d solves with a cloned nested end-time variable but previously extracted its derivative using the original outer variable. It now extracts from the same nested operand used by the solve.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "b2269f8bb6d677d383025f96a6dcb39d3f9f9865",
+            "title": "Integrate the published Torsten audit lifetime and derivative fixes",
+            "original": [
+              "b2269f8bb6d677d383025f96a6dcb39d3f9f9865"
+            ]
+          }
+        ],
+        "why_together": "Math consumes the component repair and its regression test through one exact subtree import. The independent component fix is identified under requires."
+      },
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten component repair",
+          "repo": "nsiccha/torsten_math",
+          "sha": "04050e6b5df11e2caeb2f4f8d2f1edcf1740e6c9",
+          "why": "model_solve_d solves with a cloned nested end-time variable but previously extracted its derivative using the original outer variable. It now extracts from the same nested operand used by the solve."
+        }
+      ],
+      "validation": [
+        {
+          "base": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+          "native_build": "Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1, Eigen 5.0.1, SUNDIALS 6.1.1 with ARKODE",
+          "tests": [
+            "stan/math/torsten/test/unit/model_solve_d_time_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "2 tests passed on this exact Math candidate. The integration run contains 15 tests across the four affected files; no full-suite, MPI or performance claim."
+        }
+      ]
+    },
+    {
+      "id": "torsten-distinct-matrix-operands",
+      "role": "fix",
+      "title": "PK sensitivity packing repeats the first matrix variable",
+      "summary": "Matrix-valued operands were packed by repeating m3(0), so distinct matrix entries lost their sensitivity identities; an empty matrix also attempted element access. Pack the contiguous elements and guard the empty case.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "b2269f8bb6d677d383025f96a6dcb39d3f9f9865",
+            "title": "Integrate the published Torsten audit lifetime and derivative fixes",
+            "original": [
+              "b2269f8bb6d677d383025f96a6dcb39d3f9f9865"
+            ]
+          }
+        ],
+        "why_together": "Math consumes the component repair and its regression test through one exact subtree import. The independent component fix is identified under requires."
+      },
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten component repair",
+          "repo": "nsiccha/torsten_math",
+          "sha": "23e48a00f39db22d178bf210cd7177e7274198b5",
+          "why": "Matrix-valued operands were packed by repeating m3(0), so distinct matrix entries lost their sensitivity identities; an empty matrix also attempted element access. Pack the contiguous elements and guard the empty case."
+        }
+      ],
+      "validation": [
+        {
+          "base": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+          "native_build": "Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1, Eigen 5.0.1, SUNDIALS 6.1.1 with ARKODE",
+          "tests": [
+            "stan/math/torsten/test/unit/pk_vars_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "3 tests passed on this exact Math candidate. The integration run contains 15 tests across the four affected files; no full-suite, MPI or performance claim."
+        }
+      ]
+    },
+    {
+      "id": "standalone-math-library-links",
+      "role": "fix",
+      "title": "Standalone builds omit Math libraries after LDLIBS is overridden",
+      "summary": "compiler_flags declares LDLIBS with override. The ordinary append in make/standalone is then ignored by GNU Make, omitting MATH_LIBS and producing unresolved SUNDIALS symbols. Mark the intended append override as well.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "5ef8f8fe6e1186561b4b559b60af7e19ef008c10",
+            "title": "Preserve standalone Math library links after compiler flag overrides",
+            "original": [
+              "5ef8f8fe6e1186561b4b559b60af7e19ef008c10"
+            ]
+          }
+        ],
+        "why_together": "A one-line Make variable-precedence repair restores the intended existing standalone link contract; no vendor or compiler configuration is replaced."
+      },
+      "depends_on": [],
+      "requires": [],
+      "validation": [
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "GNU Make; final consumer builds on Stan Math 5ef8f8fe6e1186561b4b559b60af7e19ef008c10",
+          "tests": [
+            "make/standalone print-LDLIBS with default and caller-provided LDLIBS",
+            "benchmarks/ode_jacobian/bench.cpp",
+            "benchmarks/ode_jacobian/bench_push.cpp"
+          ],
+          "result": "passed",
+          "detail": "The upstream file omitted SUNDIALS archives with both default and caller-provided LDLIBS. The repaired file retained them and preserved the caller value. Both owned benchmark programs compiled and linked on the final candidate; zero benchmark executions."
         }
       ]
     }
