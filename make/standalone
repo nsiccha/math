@@ -24,7 +24,7 @@ MATH ?= $(realpath $(MATH_MAKE)..)/
 # algebra solver
 MATH_LIBS ?= $(SUNDIALS_TARGETS) $(MPI_TARGETS) $(TBB_TARGETS)
 
-LDLIBS += $(MATH_LIBS)
+override LDLIBS += $(MATH_LIBS)
 
 math-libs : $(MATH_LIBS)
 
