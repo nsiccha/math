@@ -69,6 +69,10 @@ $(EXPRESSION_TESTS) : $(SUNDIALS_TARGETS)
 CVODES_TESTS := $(subst .cpp,$(EXE),$(call findfiles,test,*cvodes*_test.cpp) $(call findfiles,test,*_bdf_*_test.cpp) $(call findfiles,test,*_adams_*_test.cpp) $(call findfiles,test,*_ode_typed_*test.cpp) $(call findfiles,test,*_ode_adjoint_typed_*test.cpp))
 $(CVODES_TESTS) : $(SUNDIALS_TARGETS)
 
+# These user-Jacobian regressions call ode_rk45, which uses ARKODE.
+test/unit/math/rev/functor/ode_user_jacobian_test$(EXE) \
+test/unit/math/rev/functor/ode_jacobian_columns_test$(EXE) : $(SUNDIALS_TARGETS)
+
 
 ############################################################
 #
