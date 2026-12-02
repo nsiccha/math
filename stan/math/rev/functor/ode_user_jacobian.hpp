@@ -11,6 +11,7 @@
 #include <stan/math/prim/functor/ode_jacobian_pair.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <ostream>
 #include <tuple>
 #include <type_traits>
@@ -191,12 +192,19 @@ inline Eigen::MatrixXd select_user_jacobian_columns(
 
 /**
  * Largest difference between two Jacobians, relative to max(1, |entry of
- * the reference|).
+ * the reference|). A non-finite entry in either matrix is a failed check,
+ * reported as positive infinity.
  */
 inline double user_jacobian_difference(const Eigen::MatrixXd& user,
                                        const Eigen::MatrixXd& reference) {
   if (user.size() == 0) {
     return 0;
+  }
+  // NaN differences can disappear in maxCoeff(), or pass the debug check
+  // because NaN > tolerance is false. An infinite reference also makes the
+  // relative difference undefined, even when the user entry is finite.
+  if (!user.allFinite() || !reference.allFinite()) {
+    return std::numeric_limits<double>::infinity();
   }
   return ((user - reference).array().abs() / reference.array().abs().max(1.0))
       .maxCoeff();
@@ -390,7 +398,8 @@ inline double user_jacobian_error(const char* function, const F& f,
  * @param msgs message stream
  * @param args variadic arguments of f
  * @return the largest difference between jac and the autodiff Jacobian of
- *   f at (t, y), relative to max(1, |autodiff entry|)
+ *   f at (t, y), relative to max(1, |autodiff entry|), or positive infinity
+ *   if either Jacobian has a non-finite entry in a compared column
  * @throw std::invalid_argument if jac returns a matrix of the wrong size
  */
 template <typename F, typename FJac, typename T_t, typename T_y,
@@ -416,7 +425,8 @@ inline double ode_jacobian_error(const F& f, const FJac& jac, const T_t& t,
  * @param yp time derivative of the state
  * @param msgs message stream
  * @param args variadic arguments of f
- * @return the largest relative difference
+ * @return the largest relative difference, or positive infinity if either
+ *   Jacobian has a non-finite entry in a compared column
  */
 template <typename F, typename FJac, typename T_t, typename T_yy, typename T_yp,
           typename... Args,
@@ -443,7 +453,8 @@ inline double dae_jacobian_error(const F& f, const FJac& jac, const T_t& t,
  * @param y_lag lagged states, one column per delay
  * @param msgs message stream
  * @param args variadic arguments of f
- * @return the largest relative difference
+ * @return the largest relative difference, or positive infinity if either
+ *   Jacobian has a non-finite entry in a compared column
  */
 template <typename F, typename FJac, typename T_t, typename T_y, typename T_lag,
           typename... Args, require_eigen_col_vector_t<T_y>* = nullptr,
