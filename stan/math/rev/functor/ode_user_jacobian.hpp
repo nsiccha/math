@@ -11,6 +11,7 @@
 #include <stan/math/prim/functor/ode_jacobian_pair.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <ostream>
 #include <tuple>
 #include <type_traits>
@@ -94,9 +95,31 @@ inline void collect_var_adjoints(const T& x, double*& dest) {
  * scalars; otherwise an unchanged copy.
  */
 template <typename Orig, bool PromoteAll, typename T>
+inline auto promote_arg_to_var(const T& x);
+
+template <typename Orig, typename T, size_t... I>
+inline auto promote_tuple_arg_to_var(const T& x, std::index_sequence<I...>) {
+  return std::make_tuple(
+      promote_arg_to_var<std::tuple_element_t<I, Orig>, false>(std::get<I>(x))...);
+}
+
+template <typename Orig, bool PromoteAll, typename T>
 inline auto promote_arg_to_var(const T& x) {
+  using Orig_plain = std::decay_t<Orig>;
   if constexpr (PromoteAll || is_var<scalar_type_t<Orig>>::value) {
     return promote_reals_to_var(x);
+  } else if constexpr (is_tuple<Orig_plain>::value) {
+    return promote_tuple_arg_to_var<Orig_plain>(
+        x, std::make_index_sequence<std::tuple_size<Orig_plain>::value>{});
+  } else if constexpr (is_std_vector<Orig_plain>::value) {
+    using elem_t = decltype(promote_arg_to_var<value_type_t<Orig_plain>, false>(
+        std::declval<const value_type_t<T>&>()));
+    std::vector<elem_t> out;
+    out.reserve(x.size());
+    for (const auto& x_i : x) {
+      out.push_back(promote_arg_to_var<value_type_t<Orig_plain>, false>(x_i));
+    }
+    return out;
   } else {
     return std::decay_t<T>(x);
   }
@@ -191,12 +214,23 @@ inline Eigen::MatrixXd select_user_jacobian_columns(
 
 /**
  * Largest difference between two Jacobians, relative to max(1, |entry of
- * the reference|).
+ * the reference|). A non-finite entry in either matrix is a failed check,
+ * reported as positive infinity.
  */
 inline double user_jacobian_difference(const Eigen::MatrixXd& user,
                                        const Eigen::MatrixXd& reference) {
+  check_size_match("user_jacobian_difference", "user rows", user.rows(),
+                   "autodiff rows", reference.rows());
+  check_size_match("user_jacobian_difference", "user columns", user.cols(),
+                   "autodiff columns", reference.cols());
   if (user.size() == 0) {
     return 0;
+  }
+  // NaN differences can disappear in maxCoeff(), or pass the debug check
+  // because NaN > tolerance is false. An infinite reference also makes the
+  // relative difference undefined, even when the user entry is finite.
+  if (!user.allFinite() || !reference.allFinite()) {
+    return std::numeric_limits<double>::infinity();
   }
   return ((user - reference).array().abs() / reference.array().abs().max(1.0))
       .maxCoeff();
@@ -293,9 +327,9 @@ struct promote_tuple_element<I, std::tuple<A...>, std::index_sequence<J...>> {
 
 /**
  * Original-type markers for checking a user Jacobian at one point: an
- * argument is differentiated (marker var) if it was passed as an autodiff
- * variable or f accepts autodiff variables in its place; otherwise it stays
- * data (marker double).
+ * argument is fully differentiated (marker var) if f accepts all its real
+ * scalars as autodiff variables. Otherwise its original type selects the
+ * autodiff scalars, including those inside a tuple with data-only fields.
  */
 template <typename F, typename StatesV, typename ArgsD, typename Origs,
           typename Seq>
@@ -306,13 +340,13 @@ template <typename F, typename StatesV, typename... A, typename... Origs,
 struct user_jacobian_check_markers<F, StatesV, std::tuple<A...>,
                                    std::tuple<Origs...>,
                                    std::index_sequence<I...>> {
+  // Pointers carry types without constructing argument containers or vars.
   using type = std::tuple<std::conditional_t<
-      is_var<scalar_type_t<Origs>>::value
-          || invocable_with_tuples<
-              F, StatesV,
-              typename promote_tuple_element<
-                  I, std::tuple<A...>, std::index_sequence<I...>>::type>::value,
-      var, double>...>;
+      invocable_with_tuples<
+          F, StatesV,
+          typename promote_tuple_element<
+              I, std::tuple<A...>, std::index_sequence<I...>>::type>::value,
+      var, std::decay_t<Origs>>*...>;
 };
 
 /**
@@ -328,7 +362,8 @@ inline double user_jacobian_error(const char* function, const F& f,
                                   const FJac& jac, double t,
                                   const std::tuple<States...>& states,
                                   std::ostream* msgs, const Args&... args) {
-  const auto args_d = std::make_tuple(eval(value_of(args))...);
+  const auto args_d = std::make_tuple(
+      plain_type_t<decltype(value_of(args))>(value_of(args))...);
   size_t num_arg_columns = 0;
   ode_jacobian_var_columns(num_arg_columns, args...);
   const ode_jacobian_pair<F, FJac> f_jac(f, jac);
@@ -360,7 +395,8 @@ inline double user_jacobian_error(const char* function, const F& f,
         std::vector<size_t> compared;
         {
           nested_rev_autodiff nested;
-          const auto args_v = promote_args_to_var<false, decltype(marker)...>(
+          const auto args_v = promote_args_to_var<
+              false, std::remove_pointer_t<decltype(marker)>...>(
               args_d, std::index_sequence_for<Args...>{});
           size_t n = 0;
           compared = math::apply(
@@ -371,8 +407,9 @@ inline double user_jacobian_error(const char* function, const F& f,
         }
         return user_jacobian_difference(
             select_user_jacobian_columns(user, num_state_columns, compared),
-            autodiff_user_jacobian<false, decltype(marker)...>(f, t, states,
-                                                               msgs, args_d));
+            autodiff_user_jacobian<
+                false, std::remove_pointer_t<decltype(marker)>...>(
+                f, t, states, msgs, args_d));
       },
       markers_t{});
 }
@@ -390,7 +427,8 @@ inline double user_jacobian_error(const char* function, const F& f,
  * @param msgs message stream
  * @param args variadic arguments of f
  * @return the largest difference between jac and the autodiff Jacobian of
- *   f at (t, y), relative to max(1, |autodiff entry|)
+ *   f at (t, y), relative to max(1, |autodiff entry|), or positive infinity
+ *   if either Jacobian has a non-finite entry in a compared column
  * @throw std::invalid_argument if jac returns a matrix of the wrong size
  */
 template <typename F, typename FJac, typename T_t, typename T_y,
@@ -416,7 +454,8 @@ inline double ode_jacobian_error(const F& f, const FJac& jac, const T_t& t,
  * @param yp time derivative of the state
  * @param msgs message stream
  * @param args variadic arguments of f
- * @return the largest relative difference
+ * @return the largest relative difference, or positive infinity if either
+ *   Jacobian has a non-finite entry in a compared column
  */
 template <typename F, typename FJac, typename T_t, typename T_yy, typename T_yp,
           typename... Args,
@@ -443,7 +482,8 @@ inline double dae_jacobian_error(const F& f, const FJac& jac, const T_t& t,
  * @param y_lag lagged states, one column per delay
  * @param msgs message stream
  * @param args variadic arguments of f
- * @return the largest relative difference
+ * @return the largest relative difference, or positive infinity if either
+ *   Jacobian has a non-finite entry in a compared column
  */
 template <typename F, typename FJac, typename T_t, typename T_y, typename T_lag,
           typename... Args, require_eigen_col_vector_t<T_y>* = nullptr,
