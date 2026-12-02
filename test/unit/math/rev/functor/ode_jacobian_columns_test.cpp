@@ -62,7 +62,7 @@ TEST(ode_jacobian_columns, checked_solver_keeps_parameter_gradients) {
   const Eigen::VectorXi integers = Eigen::VectorXi::Ones(3);
   const stan::math::var p = 2.0;
   const std::vector<double> times{0.1};
-  const auto solution = stan::math::ode_rk45_tol(
+  auto solution = stan::math::ode_rk45_tol(
       integer_data_rhs(), integer_data_jacobian(), y, 0.0, times,
       1e-10, 1e-10, 1000, nullptr, integers, p);
   EXPECT_NEAR(2.5 * std::exp(0.2) - 1.5, solution[0](0).val(), 1e-9);

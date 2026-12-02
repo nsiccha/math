@@ -174,7 +174,7 @@ TEST(ode_user_jacobian, checked_solver_keeps_finite_values_and_gradients) {
   jac(1, 1) = -3;
   jac.col(2).setConstant(not_a_number);
   const std::vector<double> times{0.1};
-  const auto solution = stan::math::ode_rk45_tol(
+  auto solution = stan::math::ode_rk45_tol(
       ode_rhs(), constant_jacobian{jac}, y0, 0.0, times, 1e-10, 1e-10,
       1000, nullptr, 1.0);
   EXPECT_NEAR(1.5 * std::exp(0.2) - 0.5, solution[0](0).val(), 1e-9);
