@@ -89,6 +89,8 @@ inline void ode_jacobian_var_columns_impl(
     for (const auto& x_i : x) {
       ode_jacobian_var_columns_impl(x_i, column, var_columns);
     }
+  } else if constexpr (std::is_integral<scalar_type_t<T_plain>>::value) {
+    // Integer scalars and Eigen containers are data and get no columns.
   } else if constexpr (is_eigen<T_plain>::value) {
     const std::size_t size = x.size();
     if constexpr (is_var<value_type_t<T_plain>>::value) {
@@ -100,8 +102,6 @@ inline void ode_jacobian_var_columns_impl(
   } else if constexpr (is_var<T_plain>::value) {
     var_columns.push_back(column);
     ++column;
-  } else if constexpr (std::is_integral<T_plain>::value) {
-    // integer arguments are always data and get no columns
   } else {
     static_assert(std::is_floating_point<T_plain>::value,
                   "ODE arguments must be scalars, Eigen types, std::vectors "
