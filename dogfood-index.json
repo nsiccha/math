@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "56b68ab5ac012f7b0abcad5ca8b038c5e65b6903"
+    "sha": "8223d306f45d6af8e03de74af37ef5fff6d20e2a"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
   },
-  "prepared_at": "2026-11-28T12:36:34Z",
+  "prepared_at": "2026-12-02T13:02:46Z",
   "problems": [
     {
       "id": "dde-core",
@@ -89,7 +89,7 @@
       "id": "solver-jacobians",
       "role": "shared",
       "title": "User-supplied Jacobians for ODE, DAE and DDE solvers",
-      "summary": "Feature. C++ callers can provide derivatives to the solvers and check them against autodiff. Stan Math issue #1061 describes the ODE use case. The ode_jacobian benchmark directory records the comparison of forward and adjoint derivative implementations.",
+      "summary": "Feature. C++ callers can provide derivatives to the solvers and check them against autodiff. Stan Math issue #1061 describes the ODE use case. The ode_jacobian benchmark directory records the comparison of forward and adjoint derivative implementations. Validation now rejects nonfinite compared Jacobians, keeps integer Eigen data out of derivative columns, and preserves active variables inside mixed tuples.",
       "repairs": [],
       "upstream_refs": [
         {
@@ -134,9 +134,44 @@
             "original": [
               "d61142f48acb4b9a1af9db862ba7df001204b9ee"
             ]
+          },
+          {
+            "sha": "cbb32f48be13d3217b25d6226b87fa389498b5e6",
+            "title": "Reject nonfinite entries in user Jacobian checks",
+            "original": [
+              "cbb32f48be13d3217b25d6226b87fa389498b5e6"
+            ]
+          },
+          {
+            "sha": "73568661ea9ce175cd97c7c7e19c79fc1dcf8b48",
+            "title": "Exclude integer Eigen data from user Jacobian columns",
+            "original": [
+              "73568661ea9ce175cd97c7c7e19c79fc1dcf8b48"
+            ]
+          },
+          {
+            "sha": "f4df4499d180307cb117e88d9ca2341c7e272dbe",
+            "title": "Preserve tuple activity in user Jacobian validation",
+            "original": [
+              "f4df4499d180307cb117e88d9ca2341c7e272dbe"
+            ]
+          },
+          {
+            "sha": "efa1604dfe75a306612d8c2a56a688150cffcfe6",
+            "title": "Correct Jacobian regression reference cases",
+            "original": [
+              "efa1604dfe75a306612d8c2a56a688150cffcfe6"
+            ]
+          },
+          {
+            "sha": "8223d306f45d6af8e03de74af37ef5fff6d20e2a",
+            "title": "Link user Jacobian RK45 regressions with SUNDIALS on dogfood",
+            "original": [
+              "8223d306f45d6af8e03de74af37ef5fff6d20e2a"
+            ]
           }
         ],
-        "why_together": "The ODE overload introduces the shared Jacobian adapter. The remaining commits extend it to the other solver families and add derivative checks. Only the DDE overload requires the delay solver."
+        "why_together": "The ODE overload introduces the shared Jacobian adapter. The remaining commits extend it to the other solver families and add derivative checks. Only the DDE overload requires the delay solver. The validation repairs and their regression tests correct nonfinite comparisons, integer Eigen column accounting, mixed tuple activity, and dimension checks in the shared helpers. The test-only commits correct reference cases and link the two RK45 regression targets with SUNDIALS on the ARKODE-based dogfood line."
       },
       "depends_on": [
         "dde-core"
@@ -200,6 +235,18 @@
           ],
           "result": "passed",
           "detail": "All 64 tests passed. The CVODES buffer-reuse regression checks repeated adjoint gradients against the analytic cosine solution. The solver tests compare user Jacobians with autodiff across data and variable inputs, and check that the optional Jacobian verifier rejects incorrect derivatives."
+        },
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math 8223d306f45d6af8e03de74af37ef5fff6d20e2a, Linux x86_64, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, C++17, -O1, Eigen 5.0.1 and SUNDIALS ARKODE",
+          "tests": [
+            "test/unit/math/rev/functor/ode_user_jacobian_test.cpp",
+            "test/unit/math/rev/functor/ode_jacobian_columns_test.cpp",
+            "test/unit/math/rev/functor/ode_jacobian_tuple_test.cpp",
+            "test/unit/math/rev/functor/dde_jacobian_rev_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 17 focused tests passed on this dogfood merge, including ARKODE RK45 values, state and parameter gradients, nonfinite validation, mixed tuple activity, dimensions, and existing DDE Jacobian tests. The five Jacobian files are identical to the validated dde-solver repair; make/tests additionally links the two RK45 regressions with SUNDIALS. On its Stan Math 5.3.0 base, eight new regression tests failed and the tuple test failed to compile against the original headers, while the finite control passed; those negative controls were not repeated on dogfood. No full-suite, Torsten, alternate-platform or performance claim."
         }
       ]
     },
