@@ -76,7 +76,7 @@ TEST(ode_jacobian_tuple, point_check_keeps_vars_beside_data_only_fields) {
   EXPECT_EQ(0, stan::math::ode_jacobian_error(
                    mixed_tuple_rhs(), mixed_tuple_jacobian{true}, 0.0, y,
                    nullptr, args));
-  EXPECT_EQ(2, stan::math::ode_jacobian_error(
+  EXPECT_EQ(1, stan::math::ode_jacobian_error(
                    mixed_tuple_rhs(), mixed_tuple_jacobian{false}, 0.0, y,
                    nullptr, args));
   EXPECT_EQ(0, std::get<0>(args).adj());

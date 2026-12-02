@@ -53,7 +53,7 @@ struct singular_rhs {
   auto operator()(double, const Eigen::Matrix<T, -1, 1>& y,
                   std::ostream*) const {
     Eigen::Matrix<T, -1, 1> out(1);
-    out(0) = stan::math::sqrt(y(0));
+    out(0) = stan::math::log(y(0));
     return out;
   }
 };
