@@ -1,0 +1,3 @@
+# Current maintained SymPy release checked on PyPI, 2026-12-02.
+# Let SymPy declare its supported transitive dependencies.
+sympy>=1.14.0
