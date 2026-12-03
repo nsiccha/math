@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "b4fba28d9e824b4c6fb364dd814d9f0e18fdfe4e"
+    "sha": "34e683a914a02716f5dca95824deb1f76e2bbd92"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
   },
-  "prepared_at": "2026-12-03T03:53:16Z",
+  "prepared_at": "2026-12-03T07:46:16Z",
   "problems": [
     {
       "id": "dde-core",
@@ -1498,6 +1498,47 @@
           ],
           "result": "passed",
           "detail": "The upstream file omitted SUNDIALS archives with both default and caller-provided LDLIBS. The repaired file retained them and preserved the caller value. Both owned benchmark programs compiled and linked on the final candidate; zero benchmark executions."
+        }
+      ]
+    },
+    {
+      "id": "dde-reachable-breakpoints",
+      "role": "fix",
+      "title": "DDE startup enumerates delay combinations beyond the requested interval",
+      "summary": "The breakpoint scheduler enumerated all delay combinations through order five before integration reached them. It now expands combinations lazily and shares the schedule for equal delays, while retaining the integrator's original lag and sensitivity columns.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "34e683a914a02716f5dca95824deb1f76e2bbd92",
+            "title": "Generate DDE breakpoint combinations as integration reaches them",
+            "original": [
+              "34e683a914a02716f5dca95824deb1f76e2bbd92"
+            ]
+          }
+        ],
+        "why_together": "The scheduler repair and six regression tests form one change. The existing integrator, history and public API are unchanged."
+      },
+      "depends_on": [
+        "dde-core"
+      ],
+      "requires": [],
+      "validation": [
+        {
+          "base": "5ef8f8fe6e1186561b4b559b60af7e19ef008c10",
+          "native_build": "Stan Math 266e8fb360523faefad4326ba12579182c4cd982, g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, C++17, -O1, default non-STAN_THREADS configuration",
+          "tests": [
+            "test/unit/math/prim/functor/dde_retard_integrator_test.cpp",
+            "test/unit/math/rev/functor/dde_retard_integrator_rev_test.cpp",
+            "test/unit/math/prim/functor/dde_rk45_test.cpp",
+            "test/unit/math/rev/functor/dde_rk45_rev_test.cpp",
+            "test/unit/math/rev/functor/dde_jacobian_rev_test.cpp",
+            "Extracted C++ scheduler before/after control"
+          ],
+          "result": "passed",
+          "detail": "46 tests passed in five affected files, including values, first-order gradients, event restarts and left/right limits. The actual-header C++ control matched 205 schedule queries. With the end time before all delays, the old eight-delay case queued 2532 entries; the repaired 100-distinct-delay case queued two, and 100 repeated delays queued one. Work scales with reached combinations; distinct combinations can still have equal times. No full-suite, alternate-platform or general timing claim. The job wrapper exited one only because its final count check incorrectly expected 48 tests; a corrected postcheck of the retained results passed without rerunning native code. This native run used the exact recorded verified commit; the listed source and test files are byte-identical in the publication candidate."
         }
       ]
     }
