@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "5ef8f8fe6e1186561b4b559b60af7e19ef008c10"
+    "sha": "b4fba28d9e824b4c6fb364dd814d9f0e18fdfe4e"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
   },
-  "prepared_at": "2026-12-02T15:07:25Z",
+  "prepared_at": "2026-12-03T03:53:16Z",
   "problems": [
     {
       "id": "dde-core",
