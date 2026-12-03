@@ -2,6 +2,8 @@
 #include <test/unit/math/prim/functor/dde_test_functors.hpp>
 #include <test/unit/util.hpp>
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <functional>
 #include <stdexcept>
 #include <vector>
 
@@ -81,6 +83,131 @@ TEST(dde_retard_integrator_prim, breakpoints_of_a_source) {
   for (size_t i = 0; i < expected.size(); ++i) {
     EXPECT_NEAR(got[i], expected[i], 1e-14) << i;
   }
+}
+
+// Small exhaustive oracle for the documented breakpoint set, independent of
+// the lazy iterator. This deliberately runs only with a few delays.
+TEST(dde_retard_integrator_prim, lazy_breakpoints_match_exhaustive_set) {
+  const double t0 = -0.25;
+  const double end = 7.0;
+  const double tol = 1e-12;
+  for (const std::vector<double>& tau :
+       std::vector<std::vector<double>>{{0.6}, {0.6, 1.1}, {1.1, 0.6},
+                                        {0.5, 1.25, 2.0}, {0.4, 0.4, 0.7}}) {
+    std::vector<double> expected;
+    for (double delay : tau) {
+      for (int k = 1; t0 + k * delay <= end; ++k) {
+        expected.push_back(t0 + k * delay);
+      }
+    }
+    std::function<void(double, size_t, int, double, int)> enumerate
+        = [&](double source, size_t j, int order, double sum, int nonzero) {
+            if (j == tau.size()) {
+              if (order > 0 && (source != t0 || nonzero > 1)) {
+                expected.push_back(source + sum);
+              }
+              return;
+            }
+            for (int k = 0; order + k <= 5; ++k) {
+              enumerate(source, j + 1, order + k, sum + k * tau[j],
+                        nonzero + (k > 0));
+            }
+          };
+    dde_breakpoints breakpoints(tau);
+    breakpoints.restart(t0);
+    enumerate(t0, 0, 0, 0.0, 0);
+    for (double source : {0.35, 1.35}) {
+      breakpoints.add_source(source);
+      enumerate(source, 0, 0, 0.0, 0);
+    }
+    std::sort(expected.begin(), expected.end());
+    double x = t0;
+    // Extending the horizon must preserve the pending combinations.
+    for (double horizon : {0.1, 0.9, 2.1, end}) {
+      while (x < horizon) {
+        const auto first = std::upper_bound(expected.begin(), expected.end(),
+                                            x + tol);
+        double want = first == expected.end() ? horizon
+                                              : std::min(horizon, *first);
+        if (horizon - want <= tol) {
+          want = horizon;
+        }
+        const double got = breakpoints.next(x, horizon, tol);
+        ASSERT_GT(got, x);
+        EXPECT_NEAR(got, want, tol);
+        x = got;
+      }
+    }
+  }
+}
+
+TEST(dde_retard_integrator_prim, lazy_breakpoints_reset_and_new_source) {
+  const std::vector<double> tau{1.0, 2.5};
+  dde_breakpoints breakpoints(tau);
+  breakpoints.restart(0.0);
+  EXPECT_EQ(breakpoints.next(0.0, 0.25, 1e-12), 0.25);
+  breakpoints.add_source(0.25);
+  EXPECT_EQ(breakpoints.next(0.25, 2.0, 1e-12), 1.0);
+  EXPECT_EQ(breakpoints.next(1.0, 2.0, 1e-12), 1.25);
+  breakpoints.restart(4.0);
+  EXPECT_EQ(breakpoints.next(4.0, 10.0, 1e-12), 5.0);
+  EXPECT_EQ(breakpoints.next(5.0, 10.0, 1e-12), 6.0);
+  EXPECT_EQ(breakpoints.next(6.0, 10.0, 1e-12), 6.5);
+}
+
+TEST(dde_retard_integrator_prim, lazy_breakpoints_merge_at_horizon) {
+  const std::vector<double> tau{1.0, 1.0 + 1e-13, 1.5};
+  dde_breakpoints breakpoints(tau);
+  breakpoints.add_source(0.0);
+  EXPECT_EQ(breakpoints.next(0.0, 1.0 + 5e-13, 1e-12), 1.0 + 5e-13);
+  EXPECT_EQ(breakpoints.next(1.0 + 5e-13, 2.0, 1e-12), 1.5);
+}
+
+TEST(dde_retard_integrator_prim, many_delays_beyond_horizon) {
+  std::vector<double> tau;
+  for (int i = 0; i < 32; ++i) {
+    tau.push_back(2.0 + i);
+  }
+  dde_breakpoints breakpoints(tau);
+  breakpoints.restart(0.0);
+  breakpoints.add_source(0.25);
+  EXPECT_EQ(breakpoints.next(0.0, 0.5, 1e-12), 0.5);
+  // The unexpanded sources must still be there when the horizon grows.
+  EXPECT_EQ(breakpoints.next(0.5, 3.0, 1e-12), 2.0);
+  EXPECT_EQ(breakpoints.next(2.0, 3.0, 1e-12), 2.25);
+}
+
+TEST(dde_retard_integrator_prim, repeated_delays_share_breakpoints) {
+  const std::vector<double> tau(32, 0.5);
+  dde_breakpoints initial(tau);
+  initial.restart(0.0);
+  dde_breakpoints source(tau);
+  source.add_source(0.0);
+  for (int k = 1; k <= 5; ++k) {
+    EXPECT_EQ(initial.next((k - 1) * 0.5, 4.0, 1e-12), k * 0.5);
+    EXPECT_EQ(source.next((k - 1) * 0.5, 4.0, 1e-12), k * 0.5);
+  }
+  EXPECT_EQ(initial.next(2.5, 4.0, 1e-12), 3.0);
+  EXPECT_EQ(source.next(2.5, 4.0, 1e-12), 4.0);
+}
+
+// No lag leaves the initial history on this interval, so y' is constant.
+// This also checks that normalizing the breakpoint delays does not change
+// the original lag columns supplied to the system.
+TEST(dde_retard_integrator_prim, many_delay_short_horizon_solution) {
+  stan::test::dde::shape_check_rhs f;
+  const Eigen::VectorXd y0 = vec({1.0});
+  const Eigen::VectorXd tau_vec = Eigen::VectorXd::Constant(32, 2.0);
+  using system_type = coupled_dde_system<stan::test::dde::shape_check_rhs,
+                                         double, Eigen::VectorXd, int>;
+  const int num_delays = 32;
+  system_type system(f, y0, tau_vec, nullptr, num_delays);
+  dde_retard_integrator<system_type> it("many_delays", system,
+                                      std::vector<double>(32, 2.0), 1e-10,
+                                      1e-10, 100000);
+  it.start(0.0, y0, y0);
+  it.advance_to(0.5);
+  EXPECT_NEAR(it.state()(0), 0.5, 1e-10);
 }
 
 // y' = -a y(t - tau) with history 0 and a unit jump at t = 0, against the

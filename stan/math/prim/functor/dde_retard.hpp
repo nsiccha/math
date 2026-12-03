@@ -90,10 +90,13 @@ namespace internal {
  * jump in the k-th derivative there; beyond order 5 these are invisible to
  * the fifth order Dormand-Prince method.
  *
- * The multiples of each delay from t0 are generated lazily, so their number
- * never needs to be stored. Breakpoints closer than a tolerance are merged
- * (the first one is kept), and a breakpoint closer than that tolerance to the
- * end of the integration is replaced by it.
+ * The multiples of each delay from t0 are computed directly. Combinations
+ * are generated lazily, expanding only combinations already reached by the
+ * integration, with at most two pending successors per expanded combination.
+ * Equal delays share one breakpoint schedule (their state and sensitivity
+ * columns in the integrator remain distinct). Breakpoints closer than a
+ * tolerance are merged (the first one is kept), and a breakpoint closer than
+ * that tolerance to the end of the integration is replaced by it.
  */
 class dde_breakpoints {
  public:
@@ -103,7 +106,10 @@ class dde_breakpoints {
    * @param tau delays (all positive)
    */
   explicit dde_breakpoints(const std::vector<double>& tau)
-      : tau_(tau), has_initial_(false), t0_(0) {}
+      : tau_(tau), has_initial_(false), t0_(0) {
+    std::sort(tau_.begin(), tau_.end());
+    tau_.erase(std::unique(tau_.begin(), tau_.end()), tau_.end());
+  }
 
   /**
    * Forget all sources and set the initial time.
@@ -115,7 +121,7 @@ class dde_breakpoints {
     has_initial_ = true;
     t0_ = t0;
     if (tau_.size() > 1) {
-      add_mixed(0, 0, 0.0, 0);
+      add_source(t0);
     }
   }
 
@@ -125,7 +131,11 @@ class dde_breakpoints {
    *
    * @param u time of the jump or change
    */
-  void add_source(double u) { add_propagated(u, 0, 0, 0.0); }
+  void add_source(double u) {
+    if (!tau_.empty()) {
+      points_.push({u + tau_[0], u, 0.0, 0, 1, 1});
+    }
+  }
 
   /**
    * The first breakpoint after x (at least tol after x), or t_end if there is
@@ -149,11 +159,13 @@ class dde_breakpoints {
         g = std::min(g, v);
       }
     }
-    while (!points_.empty() && points_.top() <= lower) {
+    while (!points_.empty() && points_.top().time <= lower) {
+      const auto current = points_.top();
       points_.pop();
+      expand(current);
     }
     if (!points_.empty()) {
-      g = std::min(g, points_.top());
+      g = std::min(g, points_.top().time);
     }
     if (t_end - g <= tol) {
       g = t_end;
@@ -162,34 +174,42 @@ class dde_breakpoints {
   }
 
  private:
+  // A nondecreasing sequence of delay indices, stored as its prefix sum
+  // plus `count` copies of its last index. The prefix contains only smaller
+  // indices; `order` includes the prefix. This constant-size representation
+  // retains grouped multiplication k * tau_j when extending a combination.
+  struct point {
+    double time;
+    double source;
+    double prefix;
+    size_t index;
+    int count;
+    int order;
+
+    bool operator>(const point& other) const { return time > other.time; }
+  };
+
   using min_heap
-      = std::priority_queue<double, std::vector<double>, std::greater<double>>;
+      = std::priority_queue<point, std::vector<point>, std::greater<point>>;
 
-  void add_mixed(size_t j, int order, double sum, int nonzero) {
-    if (j == tau_.size()) {
-      if (nonzero >= 2) {
-        points_.push(t0_ + sum);
-      }
-      return;
+  void expand(const point& p) {
+    // Replace the final index by the next larger index. The remaining
+    // copies of the old final index become part of the prefix.
+    if (p.index + 1 < tau_.size()) {
+      const double prefix = p.prefix + (p.count - 1) * tau_[p.index];
+      points_.push({p.source + (prefix + tau_[p.index + 1]), p.source,
+                    prefix, p.index + 1, 1, p.order});
     }
-    for (int k = 0; order + k <= max_mixed_order; ++k) {
-      add_mixed(j + 1, order + k, sum + k * tau_[j], nonzero + (k > 0));
+    // Append another copy of the final index. Together these two successors
+    // visit each nondecreasing sequence once: its predecessor removes a
+    // repeated final index, or decrements a strictly larger final index.
+    if (p.order < max_mixed_order) {
+      points_.push({p.source + (p.prefix + (p.count + 1) * tau_[p.index]),
+                    p.source, p.prefix, p.index, p.count + 1, p.order + 1});
     }
   }
 
-  void add_propagated(double u, size_t j, int order, double sum) {
-    if (j == tau_.size()) {
-      if (order > 0) {
-        points_.push(u + sum);
-      }
-      return;
-    }
-    for (int k = 0; order + k <= max_mixed_order; ++k) {
-      add_propagated(u, j + 1, order + k, sum + k * tau_[j]);
-    }
-  }
-
-  const std::vector<double>& tau_;
+  std::vector<double> tau_;
   bool has_initial_;
   double t0_;
   min_heap points_;
