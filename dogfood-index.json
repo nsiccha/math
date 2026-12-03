@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "34e683a914a02716f5dca95824deb1f76e2bbd92"
+    "sha": "528798795f86039aba8745134f4697fae6bfe95f"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
   },
-  "prepared_at": "2026-12-03T07:46:16Z",
+  "prepared_at": "2026-12-03T08:08:52Z",
   "problems": [
     {
       "id": "dde-core",
@@ -313,9 +313,16 @@
             "original": [
               "b2269f8bb6d677d383025f96a6dcb39d3f9f9865"
             ]
+          },
+          {
+            "sha": "528798795f86039aba8745134f4697fae6bfe95f",
+            "title": "Integrate Torsten unit-scale event repairs at 272e0e8",
+            "original": [
+              "528798795f86039aba8745134f4697fae6bfe95f"
+            ]
           }
         ],
-        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge."
+        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge."
       },
       "depends_on": [
         "dde-core"
@@ -324,8 +331,8 @@
         {
           "name": "Embedded Torsten Math revision",
           "repo": "nsiccha/torsten_math",
-          "sha": "23e48a00f39db22d178bf210cd7177e7274198b5",
-          "why": "The current Math subtree exactly matches this published Torsten revision, including the four December lifetime and derivative repairs. Earlier Jacobian, recoverable-error and RK45 tolerance changes are retained."
+          "sha": "272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a",
+          "why": "The current Math subtree exactly matches this published Torsten revision, including the four December lifetime and derivative repairs and both unit-scale event repairs. Earlier Jacobian, recoverable-error and RK45 tolerance changes are retained."
         },
         {
           "name": "Stan language signatures for the PMX DDE solver",
@@ -382,6 +389,15 @@
           ],
           "result": "passed",
           "detail": "All 15 focused tests passed on this exact Math candidate: complex-step propagation and dimensions, distinct matrix operands, nested end-time derivatives, and coupled functor ownership. The imported subtree is byte-identical to published Torsten 23e48a0. This run does not repeat the component owner's separate 45-test and ten-baseline-control evidence, nor establish full-suite, MPI, sanitizer, alternate-platform or performance coverage."
+        },
+        {
+          "base": "34e683a914a02716f5dca95824deb1f76e2bbd92",
+          "native_build": "Stan Math 528798795f86039aba8745134f4697fae6bfe95f, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1; candidate Math and vendored headers (Eigen 5.0.1), reused SUNDIALS 6.1.1/TBB/Google Test binaries",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_infusion_rate_classification_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "On 2026-12-03 all 4 event-level tests passed on this exact Math candidate, whose subtree is byte-identical to published Torsten 272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a. The one shared four-test run covers small nonzero gradients and the exact-zero control, transient mass-unit scales down to 1e-16, steady-state event actions, and DDE amount/bioavailability sensitivities. The component owner separately retained all 4 tests failing on 23e48a0 and passing on 272e0e8; those are prior runs, not additional tests here. This same consumer run is cited by torsten-integration and both event problem entries and must be counted once. No full solver suite, MPI transport, sanitizer, alternate-platform, scientific or performance coverage, nor library rebuild, is claimed."
         }
       ]
     },
@@ -1539,6 +1555,92 @@
           ],
           "result": "passed",
           "detail": "46 tests passed in five affected files, including values, first-order gradients, event restarts and left/right limits. The actual-header C++ control matched 205 schedule queries. With the end time before all delays, the old eight-delay case queued 2532 entries; the repaired 100-distinct-delay case queued two, and 100 repeated delays queued one. Work scales with reached combinations; distinct combinations can still have equal times. No full-suite, alternate-platform or general timing claim. The job wrapper exited one only because its final count check incorrectly expected 48 tests; a corrected postcheck of the retained results passed without rerunning native code. This native run used the exact recorded verified commit; the listed source and test files are byte-identical in the publication candidate."
+        }
+      ]
+    },
+    {
+      "id": "torsten-positive-infusion-rate-classification",
+      "role": "fix",
+      "title": "Small positive infusion rates also trigger a bolus",
+      "summary": "Event classification and actions treated rates below 1e-12 as a bolus while infusion generation accepted every positive rate. Changing mass units could therefore add an unintended bolus to an infusion. Bolus classification now consistently requires an exactly zero rate in event history, both event action overloads and delay-differential-equation schedule extraction.",
+      "repairs": [],
+      "upstream_refs": [],
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten event repairs",
+          "repo": "nsiccha/torsten_math",
+          "sha": "272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a",
+          "why": "This Math subtree import embeds the component implementation and its shared four-test regression file."
+        }
+      ],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "528798795f86039aba8745134f4697fae6bfe95f",
+            "title": "Integrate Torsten unit-scale event repairs at 272e0e8",
+            "original": [
+              "528798795f86039aba8745134f4697fae6bfe95f"
+            ]
+          }
+        ],
+        "why_together": "One subtree merge imports both unit-scale event repairs and their shared four-test file. Each event problem has its own entry; both cite the same integration commit and consumer run."
+      },
+      "validation": [
+        {
+          "base": "34e683a914a02716f5dca95824deb1f76e2bbd92",
+          "native_build": "Stan Math 528798795f86039aba8745134f4697fae6bfe95f, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1; candidate Math and vendored headers (Eigen 5.0.1), reused SUNDIALS 6.1.1/TBB/Google Test binaries",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_infusion_rate_classification_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "On 2026-12-03 all 4 event-level tests passed on this exact Math candidate, whose subtree is byte-identical to published Torsten 272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a. The one shared four-test run covers small nonzero gradients and the exact-zero control, transient mass-unit scales down to 1e-16, steady-state event actions, and DDE amount/bioavailability sensitivities. The component owner separately retained all 4 tests failing on 23e48a0 and passing on 272e0e8; those are prior runs, not additional tests here. This same consumer run is cited by torsten-integration and both event problem entries and must be counted once. No full solver suite, MPI transport, sanitizer, alternate-platform, scientific or performance coverage, nor library rebuild, is claimed."
+        }
+      ]
+    },
+    {
+      "id": "torsten-small-event-gradient-retention",
+      "role": "fix",
+      "title": "Small nonzero event derivatives are discarded",
+      "summary": "Delay-differential-equation event-gradient extraction used Eigen's tolerance-based isZero() to discard a gradient vector. Nonzero derivatives could vanish after a change of units, including the bioavailability derivative of a very small amount. The check now uses isZero(0), retaining every nonzero derivative while preserving the exact-zero empty representation.",
+      "repairs": [],
+      "upstream_refs": [],
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten event repairs",
+          "repo": "nsiccha/torsten_math",
+          "sha": "272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a",
+          "why": "This Math subtree import embeds the component implementation and its shared four-test regression file."
+        }
+      ],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "528798795f86039aba8745134f4697fae6bfe95f",
+            "title": "Integrate Torsten unit-scale event repairs at 272e0e8",
+            "original": [
+              "528798795f86039aba8745134f4697fae6bfe95f"
+            ]
+          }
+        ],
+        "why_together": "One subtree merge imports both unit-scale event repairs and their shared four-test file. Each event problem has its own entry; both cite the same integration commit and consumer run."
+      },
+      "validation": [
+        {
+          "base": "34e683a914a02716f5dca95824deb1f76e2bbd92",
+          "native_build": "Stan Math 528798795f86039aba8745134f4697fae6bfe95f, Linux x86_64, g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, C++17, -O1; candidate Math and vendored headers (Eigen 5.0.1), reused SUNDIALS 6.1.1/TBB/Google Test binaries",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_infusion_rate_classification_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "On 2026-12-03 all 4 event-level tests passed on this exact Math candidate, whose subtree is byte-identical to published Torsten 272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a. The one shared four-test run covers small nonzero gradients and the exact-zero control, transient mass-unit scales down to 1e-16, steady-state event actions, and DDE amount/bioavailability sensitivities. The component owner separately retained all 4 tests failing on 23e48a0 and passing on 272e0e8; those are prior runs, not additional tests here. This same consumer run is cited by torsten-integration and both event problem entries and must be counted once. No full solver suite, MPI transport, sanitizer, alternate-platform, scientific or performance coverage, nor library rebuild, is claimed."
         }
       ]
     }
