@@ -3,12 +3,15 @@
 #include <test/unit/util.hpp>
 #include <gtest/gtest.h>
 #include <stdexcept>
+#include <limits>
 #include <vector>
 
 namespace {
 
 using stan::math::coupled_dde_system;
+using stan::math::internal::compare_history;
 using stan::math::internal::dde_breakpoints;
+using stan::math::internal::dde_history_side;
 using stan::math::internal::dde_retard_integrator;
 using stan::test::dde::dosing_rhs;
 using stan::test::dde::dosing_schedule;
@@ -58,7 +61,214 @@ struct counting_system {
   }
 };
 
+// Analytic y(t) = a*t + b*t^2; the delay is unused but defines the window.
+struct history_polynomial_system {
+  double a = 0;
+  double b = 0;
+  size_t size() const { return 1; }
+  size_t num_states() const { return 1; }
+  size_t num_lag_derivatives() const { return 0; }
+  Eigen::MatrixXd delay_sensitivities() const { return Eigen::MatrixXd(0, 1); }
+  void operator()(double t, const Eigen::VectorXd&, const Eigen::MatrixXd&,
+                  const Eigen::MatrixXd&, Eigen::VectorXd& dz) const {
+    dz(0) = a + 2 * b * t;
+  }
+};
+
+struct history_delayed_pulse_system {
+  size_t size() const { return 2; }
+  size_t num_states() const { return 2; }
+  size_t num_lag_derivatives() const { return 0; }
+  Eigen::MatrixXd delay_sensitivities() const { return Eigen::MatrixXd(0, 1); }
+  void operator()(double, const Eigen::VectorXd& z, const Eigen::MatrixXd& lag,
+                  const Eigen::MatrixXd&, Eigen::VectorXd& dz) const {
+    dz(0) = -100 * z(0);
+    dz(1) = -z(1) + lag(0, 0);
+  }
+};
+
 }  // namespace
+
+TEST(dde_retard_integrator_prim, history_polynomial_extrema) {
+  using stan::math::internal::dde_history_max_abs;
+  EXPECT_DOUBLE_EQ(dde_history_max_abs({{0, 0, 0, 0, 0}}), 0);
+  EXPECT_NEAR(dde_history_max_abs({{-2, 0, 0, 0, 0}}), 2, 1e-14);
+  EXPECT_NEAR(dde_history_max_abs({{0, 1, 0, 0, 0}}), 1, 1e-14);
+  EXPECT_NEAR(dde_history_max_abs({{0, 1, -1, 0, 0}}), 0.25, 1e-14);
+  EXPECT_NEAR(dde_history_max_abs({{0, 0, 1, -2, 1}}), 0.0625, 1e-14);
+  EXPECT_NEAR(dde_history_max_abs({{0, 1, -1, 0, 1e-30}}), 0.25, 1e-14);
+  // Two equal interior maxima, with a stationary minimum between them.
+  // 1 - (4*x - 1)^2 * (4*x - 3)^2 has |minimum| = 8 at either endpoint.
+  EXPECT_NEAR(dde_history_max_abs({{-8, 96, -352, 512, -256}}), 8, 1e-12);
+  EXPECT_THROW(
+      dde_history_max_abs(
+          {{0, 0, 0, 0, std::numeric_limits<long double>::infinity()}}),
+      std::domain_error);
+}
+
+TEST(dde_retard_integrator_prim,
+     history_detects_interior_difference_on_unequal_meshes) {
+  history_polynomial_system hump{1, -1}, zero;
+  dde_retard_integrator<history_polynomial_system> a("history", hump, {1},
+                                                     1e-11, 1e-11, 100000);
+  dde_retard_integrator<history_polynomial_system> b("history", zero, {1},
+                                                     1e-11, 1e-11, 100000);
+  a.start(0, vec({0}), vec({0}));
+  b.start(0, vec({0}), vec({0}));
+  a.advance_to(0.125);
+  a.advance_to(0.625);
+  a.advance_to(1);
+  b.advance_to(1);
+  const auto ah = a.snapshot_history();
+  const auto bh = b.snapshot_history();
+  EXPECT_NE(ah.num_pieces(), bh.num_pieces());
+  EXPECT_NEAR(a.state()(0), b.state()(0), 1e-12);
+  const auto difference = compare_history(ah, bh);
+  EXPECT_NEAR(difference.max_abs_difference(0), 0.25, 1e-11);
+  EXPECT_NEAR(difference.max_abs_value(0), 0.25, 1e-11);
+  EXPECT_EQ(difference.current_integrated_duration, 1);
+  EXPECT_LT(compare_history(ah, ah).max_abs_difference.maxCoeff(), 1e-14);
+  dde_retard_integrator<history_polynomial_system> c("history", hump, {1},
+                                                     1e-11, 1e-11, 100000);
+  c.start(0, vec({0}), vec({0}));
+  c.advance_to(0.375);
+  c.advance_to(1);
+  EXPECT_LT(compare_history(ah, c.snapshot_history()).max_abs_difference(0),
+            1e-11);
+}
+
+TEST(dde_retard_integrator_prim, history_resolves_displaced_jumps) {
+  history_polynomial_system system;
+  dde_retard_integrator<history_polynomial_system> a("history", system, {1},
+                                                     1e-10, 1e-10, 100000);
+  dde_retard_integrator<history_polynomial_system> b("history", system, {1},
+                                                     1e-10, 1e-10, 100000);
+  a.start(0, vec({0}), vec({0}));
+  b.start(0, vec({0}), vec({0}));
+  a.advance_to(0.5);
+  b.advance_to(0.500001);
+  a.jump(vec({1}), Eigen::VectorXd());
+  b.jump(vec({1}), Eigen::VectorXd());
+  a.advance_to(1);
+  b.advance_to(1);
+  EXPECT_EQ(a.state()(0), b.state()(0));
+  EXPECT_NEAR(compare_history(a.snapshot_history(), b.snapshot_history())
+                  .max_abs_difference(0),
+              1, 1e-12);
+}
+
+TEST(dde_retard_integrator_prim, history_owns_initial_and_integrated_values) {
+  auto saved = [] {
+    history_polynomial_system system{1, 0};
+    dde_retard_integrator<history_polynomial_system> it("history", system, {1},
+                                                        1e-10, 1e-10, 100000);
+    it.start(0, vec({2}), vec({-1}));
+    it.advance_to(0.5);
+    auto history = it.snapshot_history();
+    it.jump(vec({10}), Eigen::VectorXd());
+    it.advance_to(2);
+    it.start(8, vec({100}), vec({99}));
+    return history;
+  }();
+  EXPECT_EQ(saved.begin(), -0.5);
+  EXPECT_EQ(saved.end(), 0.5);
+  EXPECT_EQ(saved.integrated_begin(), 0);
+  EXPECT_EQ(saved.integrated_duration(), 0.5);
+  EXPECT_EQ(saved.value(-0.25)(0), -1);
+  EXPECT_EQ(saved.value(0, dde_history_side::left)(0), -1);
+  EXPECT_EQ(saved.value(0, dde_history_side::right)(0), 2);
+  EXPECT_NEAR(saved.value(0.25)(0), 2.25, 1e-12);
+  EXPECT_NEAR(saved.value(0.5)(0), 2.5, 1e-12);
+  EXPECT_THROW(saved.value(-0.6), std::domain_error);
+  EXPECT_THROW(saved.value(0.6), std::domain_error);
+}
+
+TEST(dde_retard_integrator_prim,
+     history_keeps_ordered_actions_and_boundary_limits) {
+  history_polynomial_system system;
+  dde_retard_integrator<history_polynomial_system> a("history", system, {1},
+                                                     1e-10, 1e-10, 100000);
+  dde_retard_integrator<history_polynomial_system> b("history", system, {1},
+                                                     1e-10, 1e-10, 100000);
+  a.start(0, vec({1}), vec({1}));
+  b.start(0, vec({1}), vec({1}));
+  a.jump(vec({2}), Eigen::VectorXd());
+  a.jump(vec({-2}), Eigen::VectorXd());
+  auto at_end = a.snapshot_history();
+  ASSERT_EQ(at_end.limits().size(), 3);
+  EXPECT_EQ(at_end.limits()[0].state(0), 1);
+  EXPECT_EQ(at_end.limits()[1].state(0), 3);
+  EXPECT_EQ(at_end.limits()[2].state(0), 1);
+  EXPECT_EQ(compare_history(at_end, b.snapshot_history()).max_abs_difference(0),
+            2);
+  a.advance_to(1);
+  b.advance_to(1);
+  const auto at_begin = a.snapshot_history();
+  EXPECT_EQ(at_begin.begin(), 0);
+  EXPECT_EQ(at_begin.limits()[1].state(0), 3);
+  const auto difference = compare_history(at_begin, b.snapshot_history());
+  EXPECT_EQ(difference.max_abs_difference(0), 2);
+  EXPECT_FALSE(difference.matching_actions);
+  // Advancing evicts the actions, without changing either saved value.
+  for (int k = 1; k <= 150; ++k) {
+    a.advance_to(1 + k * 0.125);
+    a.jump(vec({1}), Eigen::VectorXd());
+  }
+  const auto bounded = a.snapshot_history();
+  EXPECT_LE(bounded.limits().size(), 18);
+  EXPECT_LT(bounded.num_pieces(), 200);
+  EXPECT_EQ(at_begin.limits()[1].state(0), 3);
+  EXPECT_EQ(at_end.limits()[1].state(0), 3);
+}
+
+TEST(dde_retard_integrator_prim,
+     history_delayed_response_is_not_endpoint_convergence) {
+  history_delayed_pulse_system system;
+  dde_retard_integrator<history_delayed_pulse_system> it(
+      "history", system, {10}, 1e-10, 1e-10, 100000);
+  it.start(0, vec({0, 0}), vec({0, 0}));
+  it.jump(vec({1, 0}), Eigen::VectorXd());
+  it.advance_to(1);
+  auto previous = it.snapshot_history();
+  const Eigen::VectorXd first = it.state();
+  it.jump(vec({1, 0}), Eigen::VectorXd());
+  it.advance_to(2);
+  EXPECT_LT((it.state() - first).cwiseAbs().maxCoeff(), 1e-8);
+  stan::math::internal::dde_history_translation shift;
+  shift.shift = 1;
+  auto early = compare_history(it.snapshot_history(), previous, shift);
+  EXPECT_GT(early.max_abs_difference(0), 0.9);
+  EXPECT_EQ(early.previous_integrated_duration, 1);
+  EXPECT_EQ(early.current_integrated_duration, 2);
+  for (int period = 2; period < 80; ++period) {
+    previous = it.snapshot_history();
+    it.jump(vec({1, 0}), Eigen::VectorXd());
+    it.advance_to(period + 1);
+  }
+  const auto settled = compare_history(it.snapshot_history(), previous, shift);
+  EXPECT_EQ(settled.current_integrated_duration, 10);
+  EXPECT_EQ(settled.previous_integrated_duration, 10);
+  EXPECT_LT(settled.max_abs_difference.maxCoeff(), 1e-7);
+  EXPECT_NEAR(it.state()(1), (1 / std::expm1(1.0) - 1 / std::expm1(100.0)) / 99,
+              1e-8);
+}
+
+TEST(dde_retard_integrator_prim,
+     history_rejects_missing_coverage_and_invalid_queries) {
+  history_polynomial_system system;
+  dde_retard_integrator<history_polynomial_system> it("history", system, {1},
+                                                      1e-10, 1e-10, 100000);
+  EXPECT_THROW(it.snapshot_history(), std::domain_error);
+  it.start(0, vec({0}), vec({0}));
+  const auto before = it.snapshot_history();
+  it.advance_to(1);
+  const auto after = it.snapshot_history();
+  EXPECT_THROW(compare_history(after, before), std::domain_error);
+  EXPECT_THROW(before.value(0, dde_history_side::right, vec({1})),
+               std::invalid_argument);
+  EXPECT_THROW(before.value(std::numeric_limits<double>::quiet_NaN()),
+               std::domain_error);
+}
 
 // The breakpoints of a source u are u + sum_j k_j tau_j, 1 <= sum_j k_j <= 5,
 // up to the end time; there are none of higher order (the last one is
