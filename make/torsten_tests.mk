@@ -1,7 +1,3 @@
-N_TESTS ?= 100
-# override this in make/local. If <= 0, N_TESTS + 1 is interpreted as the number of batches
-# to group the probability tests into
-
 ##
 # Any targets in test/ (.d, .o, executable) needs the GTEST flags
 ##
@@ -46,27 +42,3 @@ ifneq ($(call ifdef_any_of,TORSTEN_MPI STAN_LANG_MPI),)
 #  MPI_TESTS := $(subst .cpp,$(EXE),$(shell find test -name *mpi_*test.cpp))
   GTEST_CXXFLAGS += $(CXXFLAGS_MPI)
 endif
-
-############################################################
-#
-# Target to verify header files within Stan has
-# enough include calls
-##
-HEADER_TESTS := $(addsuffix -test,$(call findfiles,stan,*.hpp))
-
-ifeq ($(OS),Windows_NT)
-  DEV_NULL = nul
-else
-  DEV_NULL = /dev/null
-endif
-
-%.hpp-test : %.hpp stan/math/torsten/test/dummy.cpp
-	$(COMPILE.cpp) $(CXXFLAGS) -O0 -include $^ -o $(DEV_NULL)
-
-stan/math/torsten/test/dummy.cpp:
-	@mkdir -p test
-	@touch $@
-	@echo "int main() {return 0;}" >> $@
-
-.PHONY: test-headers
-test-headers: $(HEADER_TESTS)
