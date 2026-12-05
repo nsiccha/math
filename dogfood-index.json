@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "ebdb49d269966a081e018ac25ab80f3961ff0023"
+    "sha": "78ef8fdc7441235a7884b4db8e3aa098d35c6919"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "e78c44c530a6313191bc7fceb0f5a1f0faeed487"
   },
-  "prepared_at": "2026-12-05T04:12:51Z",
+  "prepared_at": "2026-12-05T06:48:48Z",
   "problems": [
     {
       "id": "dde-core",
@@ -327,9 +327,16 @@
             "original": [
               "2c303556c3441bcace4f7fc92635e0dea4c210a4"
             ]
+          },
+          {
+            "sha": "78ef8fdc7441235a7884b4db8e3aa098d35c6919",
+            "title": "Qualify the vector RNG test helper's internal namespace",
+            "original": [
+              "78ef8fdc7441235a7884b4db8e3aa098d35c6919"
+            ]
           }
         ],
-        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit."
+        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit. The hooks' global using-directive also makes Torsten's internal namespace visible at global scope, where it collides with the internal namespace of Math's vector RNG test helper in tests that include stan/math.hpp first; a December 5 commit names the helper's namespace from the global scope, leaving the directive in place because Torsten's own tests rely on it."
       },
       "depends_on": [
         "dde-core",
@@ -415,6 +422,19 @@
           ],
           "result": "passed",
           "detail": "Torsten's whole unit suite passed 2575 tests in all 79 files on this exact candidate, whose subtree is byte-identical to published Torsten bcdb7b8bd7a440aee597d186a96157ff765930fa. Among them pmx_solve_dde_rk45_test passed 12, pmx_dde_controls_test 5 and pmx_dde_history_test 6. Built without TORSTEN_MPI, so 12 of the MPI and cross-chain files compile to no tests. No sanitizer, alternate-platform or performance coverage is claimed."
+        },
+        {
+          "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
+          "native_build": "Stan Math 78ef8fdc7441235a7884b4db8e3aa098d35c6919, Linux x86_64, GCC 15.2.0, C++17, -O3, Eigen 5.0.1",
+          "tests": [
+            "test/unit/math/prim/prob/hmm_latent_rng_test.cpp",
+            "the other 38 test files that include test/unit/math/prim/prob/vector_rng_test_helper.hpp",
+            "test/unit/math/prim/err/hmm_check_test.cpp",
+            "test/unit/math/prim/prob/hmm_hidden_state_prob_test.cpp",
+            "test/unit/math/prim/prob/hmm_marginal_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 195 tests in the 42 files passed, including hmm_latent_rng_test 4 of 4. Before this commit, hmm_latent_rng_test did not compile on dogfood (reference to 'internal' is ambiguous, three times); it was the only test file affected. Moving the directive into namespace stan::math instead was tried and rejected: six of Torsten's own unit test files then no longer compile."
         }
       ]
     },
