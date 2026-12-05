@@ -7,7 +7,10 @@
 #include <stan/math/torsten/dsolve/pmx_dde_system.hpp>
 #include <stan/math/torsten/pmx_dde_schedule.hpp>
 #include <Eigen/Dense>
+#include <algorithm>
 #include <deque>
+#include <limits>
+#include <memory>
 #include <ostream>
 #include <stdexcept>
 #include <string>
@@ -34,9 +37,10 @@ namespace torsten {
   /**
    * Solves a PMX DDE over the events of one subject.
    *
-   * One resumable integrator (<code>dde_retard_integrator</code>) lives
-   * across all events, so the history of the solution, and of its
-   * sensitivities, survives the doses. The events map onto the integrator's
+   * One active resumable integrator (<code>dde_retard_integrator</code>)
+   * retains the solution and sensitivity history across doses. It can be
+   * replaced at a reset or steady-state dose, where the old history is
+   * discarded. The events map onto the integrator's
    * operations:
    *  - between two events the integrator advances to the next event time,
    *    after a change of the right hand side if the new interval has another
@@ -89,13 +93,20 @@ namespace torsten {
         y_hist_(y_hist),
         z_hist_(n_ * (1 + p_)),
         system_(f, ncmt, p_, delay_sensitivities, true, controls.msgs),
-        integrator_(function_name, system_, tau, controls.rtol, controls.atol,
-                    controls.max_num_steps) {
+        integrator_(new integrator_t(function_name, system_, tau, controls.rtol,
+                                    controls.atol, controls.max_num_steps)) {
       z_hist_.head(n_) = y_hist;
       for (size_t p = 0; p < p_; ++p) {
         z_hist_.segment(n_ * (1 + p), n_) = y_hist_sensitivities.col(p);
       }
     }
+
+    // The integrator borrows system_; moving this owner would invalidate
+    // that relationship. Preserve the original noncopyable/nonmovable API.
+    PMXDdeSolver(const PMXDdeSolver&) = delete;
+    PMXDdeSolver& operator=(const PMXDdeSolver&) = delete;
+    PMXDdeSolver(PMXDdeSolver&&) = delete;
+    PMXDdeSolver& operator=(PMXDdeSolver&&) = delete;
 
     /**
      * Solve the events.
@@ -127,18 +138,20 @@ namespace torsten {
             system_.set_rhs(e.rhs);
           } else {
             if (system_.rhs() != e.rhs) {
-              integrator_.change_rhs(events[i - 1].time_sensitivities,
+              integrator_->change_rhs(events[i - 1].time_sensitivities,
                                      [&] { system_.set_rhs(e.rhs); });
             }
-            integrator_.advance_to(e.time);
+            integrator_->advance_to(e.time);
           }
         }
 
         switch (e.id) {
         case 1:  // EVID 3: reset
+          reset_integrator(controls_.rtol, controls_.atol);
           restart(e.time, e.time_sensitivities);
           break;
         case 2:  // EVID 4: reset and dose
+          reset_integrator(controls_.rtol, controls_.atol);
           restart(e.time, e.time_sensitivities);
           dose(e);
           break;
@@ -165,7 +178,7 @@ namespace torsten {
         }
 
         if (e.keep) {
-          const Eigen::VectorXd& z = integrator_.state();
+          const Eigen::VectorXd& z = integrator_->state();
           values.col(ikeep) = z.head(n_);
           Eigen::MatrixXd s = Eigen::Map<const Eigen::MatrixXd>(z.data() + n_, n_, p_);
           if (e.time_sensitivities.size() > 0) {
@@ -182,6 +195,23 @@ namespace torsten {
     }
 
   private:
+    // Replace the integrator only where the old history is discarded. A
+    // periodic steady state needs more accurate dense history when its
+    // convergence tolerance is tighter than the ordinary integration one.
+    void reset_integrator(double rtol, double atol) {
+      integrator_.reset(new integrator_t(function_name, system_, tau_, rtol,
+                                        atol, controls_.max_num_steps));
+    }
+
+    static double burn_in_tolerance(double integration, double convergence) {
+      // Leave room for discrepancies between two independently integrated
+      // dense histories. This is a working precision, not an error bound;
+      // acceptance still uses the user's unchanged convergence tolerance.
+      return std::min(integration,
+                      std::max(std::numeric_limits<double>::denorm_min(),
+                               0.01 * convergence));
+    }
+
     /**
      * Restart the integration at time t from the history, forgetting the
      * earlier solution. The solution after t depends on t: its derivative
@@ -202,7 +232,7 @@ namespace torsten {
           z0.segment(n_ * (1 + p), n_) -= dt_dtheta.coeff(p) * f;
         }
       }
-      integrator_.start(t, z0, z_hist_);
+      integrator_->start(t, z0, z_hist_);
     }
 
     /**
@@ -213,14 +243,14 @@ namespace torsten {
         return;
       }
       const int c = e.cmt - 1;
-      Eigen::VectorXd dz = Eigen::VectorXd::Zero(integrator_.state().size());
+      Eigen::VectorXd dz = Eigen::VectorXd::Zero(integrator_->state().size());
       dz.coeffRef(c) = e.amount;
       if (e.amount_sensitivities.size() > 0) {
         for (size_t p = 0; p < p_; ++p) {
           dz.coeffRef(n_ * (1 + p) + c) = e.amount_sensitivities.coeff(p);
         }
       }
-      integrator_.jump(dz, e.time_sensitivities);
+      integrator_->jump(dz, e.time_sensitivities);
     }
 
     /**
@@ -234,7 +264,7 @@ namespace torsten {
      */
     void overwrite(int c, double amount, const Eigen::VectorXd& amount_sensitivities,
                    const Eigen::VectorXd& dt_dtheta) {
-      const Eigen::VectorXd& z = integrator_.state();
+      const Eigen::VectorXd& z = integrator_->state();
       Eigen::VectorXd dz = Eigen::VectorXd::Zero(z.size());
       dz.coeffRef(c) = amount - z.coeff(c);
       for (size_t p = 0; p < p_; ++p) {
@@ -251,7 +281,7 @@ namespace torsten {
           dz.coeffRef(n_ * (1 + p) + c) -= f_c * dt_dtheta.coeff(p);
         }
       }
-      integrator_.jump(dz, dt_dtheta);
+      integrator_->jump(dz, dt_dtheta);
     }
 
     /**
@@ -261,7 +291,7 @@ namespace torsten {
      * the left limit f^- that the jump conditions use.
      */
     Eigen::VectorXd current_derivative() {
-      return integrator_.derivative().head(n_);
+      return integrator_->derivative().head(n_);
     }
 
     /**
@@ -292,54 +322,103 @@ namespace torsten {
     }
 
     /**
-     * Periodic steady state (II > 0), by burn-in: the regimen is integrated
-     * from the history y_hist for as many dosing periods as it takes the
-     * state at successive doses to agree within as_rtol / as_atol, at most
-     * as_max_num_steps periods.
+     * Periodic steady state (II > 0), by burn-in. Compare the complete
+     * maximum-delay windows of successively longer burn-ins ending just
+     * before the actual steady-state dose. Both windows must consist of
+     * integrated history. All state and sensitivity components, including
+     * one-sided action limits, must agree within as_rtol / as_atol.
      *
-     * The number of periods K is found on the base system, without
-     * sensitivities. The burn-in that is kept integrates the sensitivities
-     * over the K periods that end at the steady-state dose, so that its
-     * history is that of the regimen in the time frame of the schedule, and
-     * the derivatives with respect to the parameters, including the dose
-     * time and the interval, converge together with the state when the
-     * period map contracts.
+     * Compare adjacent burn-in lengths k - 1 and k, with k drawn from an
+     * increasing geometric sequence ending at as_max_num_steps. Adjacent
+     * lengths distinguish an II-periodic state from a multi-period orbit
+     * that could agree at lengths k and 2k. The sum of integrated dosing
+     * periods is less than four times the cap. Keeping the same final time
+     * gives matching windows
+     * and dose times even for non-binary intervals; no translation or
+     * coalescing of nearby jumps is needed. Event-time and interval
+     * sensitivities are integrated on every pass. Both histories are in
+     * the same physical-time coordinates, so compare their integrated
+     * fixed-time sensitivities directly. No moving-phase transformation is
+     * needed for this identity correspondence. The accepted integrator is
+     * in the time frame of the schedule. This is convergence of the represented
+     * history, not a certificate for the exact periodic solution.
+     * The burn-in uses the tighter of the integration tolerance and one
+     * hundredth of the convergence tolerance, so integration error has room
+     * below the history comparison threshold. Its accepted history and
+     * integrator are kept for subsequent transient events; a reset or a
+     * constant-infusion steady state restores the integration tolerances.
      */
     void periodic_steady_state(const PMXDdeEvent& e) {
-      const int max_periods = controls_.as_max_num_steps;
-      system_t base(f_, n_, p_, delay_sensitivities_, false, controls_.msgs);
-      dsolve::PMXDdeRhs base_rhs = ss_rhs_;
-      base.set_rhs(base_rhs);
-      integrator_t base_integrator(function_name, base, tau_, controls_.rtol,
-                                   controls_.atol, controls_.max_num_steps);
-      const double t_end = e.time + max_periods * e.ii;
-      base_integrator.start(t_end - max_periods * e.ii, y_hist_, y_hist_);
-      Eigen::VectorXd previous = y_hist_;
-      const int periods = regimen(
-          base_integrator, base_rhs, e, t_end, max_periods, false, [&](int) {
-            const Eigen::VectorXd& x = base_integrator.state();
-            const bool converged
-                = ((x - previous).array().abs()
-                   <= controls_.as_atol + controls_.as_rtol * x.array().abs())
-                      .all();
-            previous = x;
-            return converged;
-          });
-      if (periods < 0) {
-        throw std::domain_error(
-            std::string(function_name)
-            + ": the steady state was not reached: the states at successive "
-              "doses still differ by more than as_rtol / as_atol after "
-              "as_max_num_steps = " + std::to_string(max_periods)
-            + " dosing periods (the regimen may not have an attracting "
-              "periodic solution)");
+      const long int max_periods = controls_.as_max_num_steps;  // NOLINT(runtime/int)
+      reset_integrator(burn_in_tolerance(controls_.rtol, controls_.as_rtol),
+                       burn_in_tolerance(controls_.atol, controls_.as_atol));
+      double last_history_ratio = std::numeric_limits<double>::infinity();
+      Eigen::Index last_history_component = -1;
+      bool last_matching_actions = false;
+      auto burn_in = [&](long int periods) {  // NOLINT(runtime/int)
+        ss_rhs_.rate.setZero();
+        ss_rhs_.rate_sensitivities.resize(0, 0);
+        system_.set_rhs(ss_rhs_);
+        restart(e.time - periods * e.ii,
+                add_scaled(e.time_sensitivities, -periods, e.ii_sensitivities));
+        regimen(*integrator_, ss_rhs_, e, e.time, periods, true,
+                [](long int) { return false; });  // NOLINT(runtime/int)
+        return integrator_->snapshot_history();
+      };
+      // Build backward from the cap so the sum of trial lengths is < 2 *
+      // max_periods, including a non-power-of-two cap. Division cannot
+      // overflow even when the public limit is LONG_MAX.
+      std::vector<long int> trials;  // NOLINT(runtime/int)
+      for (long int k = max_periods; k > 1; k /= 2) {  // NOLINT(runtime/int)
+        trials.push_back(k);
       }
-
-      system_.set_rhs(ss_rhs_);
-      restart(e.time - periods * e.ii,
-              add_scaled(e.time_sensitivities, -periods, e.ii_sensitivities));
-      regimen(integrator_, ss_rhs_, e, e.time, periods, true,
-              [](int) { return false; });
+      for (auto trial = trials.rbegin(); trial != trials.rend(); ++trial) {
+        const long int periods = *trial;  // NOLINT(runtime/int)
+        const auto previous = burn_in(periods - 1);
+        // Exclude the supplied pre-start history, including its initial
+        // action at the left endpoint, from both comparison windows.
+        if (previous.begin() <= e.time - (periods - 1) * e.ii
+            || previous.integrated_begin() != previous.begin()) {
+          continue;
+        }
+        const auto current = burn_in(periods);
+        if (current.begin() > e.time - periods * e.ii
+            && current.integrated_begin() == current.begin()) {
+          // These are the augmented histories needed to continue the
+          // same future schedule at the same physical time. Adding a
+          // common moving-phase derivative would instead differentiate
+          // the dense state interpolants, introducing a lower-order
+          // interpolation error into the sensitivity comparison.
+          const auto comparison
+              = stan::math::internal::compare_history(current, previous);
+          if (comparison.matching_actions
+              && (comparison.max_abs_difference.array()
+                  <= controls_.as_atol
+                         + controls_.as_rtol
+                               * comparison.max_abs_value.array()).all()) {
+            return;
+          }
+          last_matching_actions = comparison.matching_actions;
+          last_history_ratio
+              = (comparison.max_abs_difference.array()
+                 / (controls_.as_atol
+                    + controls_.as_rtol * comparison.max_abs_value.array()))
+                    .maxCoeff(&last_history_component);
+        }
+      }
+      throw std::domain_error(
+          std::string(function_name)
+          + ": the steady state was not reached: complete integrated history "
+            "and sensitivities did not agree within as_rtol / as_atol for "
+            "burn-ins of up to as_max_num_steps = "
+          + std::to_string(max_periods)
+          + " dosing periods; last history discrepancy/tolerance ratio = "
+          + std::to_string(last_history_ratio) + " at augmented component "
+          + std::to_string(last_history_component)
+          + "; matching action sequences = "
+          + (last_matching_actions ? "true" : "false")
+          + " (the regimen may not have an attracting periodic solution, "
+            "or integration accuracy may be insufficient)");
     }
 
     /**
@@ -359,14 +438,14 @@ namespace torsten {
      * @return the number of periods after which stop returned true, or -1
      */
     template <typename Integrator, typename Stop>
-    int regimen(Integrator& integrator, dsolve::PMXDdeRhs& rhs,
-                const PMXDdeEvent& e, double t_end, int n, bool sensitivities,
+    long int regimen(Integrator& integrator, dsolve::PMXDdeRhs& rhs,  // NOLINT(runtime/int)
+                const PMXDdeEvent& e, double t_end, long int n, bool sensitivities,  // NOLINT(runtime/int)
                 Stop&& stop) {
       const int c = e.cmt - 1;
-      int active = 0;
+      long int active = 0;  // NOLINT(runtime/int)
       // ends of the running infusions, with their time sensitivities
       std::deque<std::pair<double, Eigen::VectorXd> > ends;
-      auto set_rate = [&](int m) {
+      auto set_rate = [&](long int m) {  // NOLINT(runtime/int)
         rhs.rate.coeffRef(c) = m * e.ss_rate;
         if (sensitivities && e.ss_rate_sensitivities.size() > 0) {
           rhs.rate_sensitivities = Eigen::MatrixXd::Zero(n_, p_);
@@ -381,7 +460,7 @@ namespace torsten {
         }
         integrator.advance_to(t);
       };
-      for (int k = 0; k < n; ++k) {
+      for (long int k = 0; k < n; ++k) {  // NOLINT(runtime/int)
         const double t = t_end - (n - k) * e.ii;
         advance(t);
         if (k > 0 && stop(k)) {
@@ -462,7 +541,8 @@ namespace torsten {
           z.segment(n_ * (1 + p), n_) = s.col(p);
         }
       }
-      integrator_.start(t, z, z);
+      reset_integrator(controls_.rtol, controls_.atol);
+      integrator_->start(t, z, z);
     }
 
     /**
@@ -488,7 +568,7 @@ namespace torsten {
     const Eigen::VectorXd y_hist_;
     Eigen::VectorXd z_hist_;
     system_t system_;
-    integrator_t integrator_;
+    std::unique_ptr<integrator_t> integrator_;
     /// right hand side of the regimen of the current steady-state dose
     dsolve::PMXDdeRhs ss_rhs_;
   };
