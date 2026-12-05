@@ -202,9 +202,9 @@ struct check_dist_throws {
 
     // Try a few combinations of parameters that should work
     for (int i = 0; i < 5; i++) {
-      internal::shuffle_container(good_p1);
-      internal::shuffle_container(good_p2);
-      internal::shuffle_container(good_p3);
+      ::internal::shuffle_container(good_p1);
+      ::internal::shuffle_container(good_p2);
+      ::internal::shuffle_container(good_p3);
       assign_parameter_values(p1, good_p1);
       assign_parameter_values(p2, good_p2);
       assign_parameter_values(p3, good_p3);
