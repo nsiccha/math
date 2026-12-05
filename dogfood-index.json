@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "2c303556c3441bcace4f7fc92635e0dea4c210a4"
+    "sha": "ebdb49d269966a081e018ac25ab80f3961ff0023"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
-    "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
+    "sha": "e78c44c530a6313191bc7fceb0f5a1f0faeed487"
   },
-  "prepared_at": "2026-12-05T03:31:35Z",
+  "prepared_at": "2026-12-05T04:12:51Z",
   "problems": [
     {
       "id": "dde-core",
@@ -1707,7 +1707,12 @@
       "title": "log_modified_bessel_first_kind loses accuracy for large arguments at orders above one",
       "summary": "For z > 100 and orders other than 0 and 1, the asymptotic expansion was used only when three correction terms reached double precision; otherwise the long log-series recurrence ran and accumulated rounding. At v = 2, z = 38416 the scaled value exp(-z) I_v(z) was 5.5e-8 too small (relative). For z > 100 and v^2 <= z the function now sums twenty terms of the large-argument expansion, scaled to avoid overflow; the error drops to the rounding of the returned logarithm.",
       "repairs": [],
-      "upstream_refs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/stan-dev/math/pull/3512",
+          "relation": "related"
+        }
+      ],
       "fix": {
         "branch": "dogfood",
         "commits": [
