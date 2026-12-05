@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "528798795f86039aba8745134f4697fae6bfe95f"
+    "sha": "2c303556c3441bcace4f7fc92635e0dea4c210a4"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b"
   },
-  "prepared_at": "2026-12-03T08:08:52Z",
+  "prepared_at": "2026-12-05T03:31:35Z",
   "problems": [
     {
       "id": "dde-core",
@@ -320,19 +320,27 @@
             "original": [
               "528798795f86039aba8745134f4697fae6bfe95f"
             ]
+          },
+          {
+            "sha": "2c303556c3441bcace4f7fc92635e0dea4c210a4",
+            "title": "Pull nsiccha/torsten_math dogfood bcdb7b8 (DDE step counts and steady-state history) into the Torsten subtree",
+            "original": [
+              "2c303556c3441bcace4f7fc92635e0dea4c210a4"
+            ]
           }
         ],
-        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge."
+        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit."
       },
       "depends_on": [
-        "dde-core"
+        "dde-core",
+        "dde-history-snapshots"
       ],
       "requires": [
         {
           "name": "Embedded Torsten Math revision",
           "repo": "nsiccha/torsten_math",
-          "sha": "272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a",
-          "why": "The current Math subtree exactly matches this published Torsten revision, including the four December lifetime and derivative repairs and both unit-scale event repairs. Earlier Jacobian, recoverable-error and RK45 tolerance changes are retained."
+          "sha": "bcdb7b8bd7a440aee597d186a96157ff765930fa",
+          "why": "The current Math subtree exactly matches this published Torsten revision, the tip of the Torsten fork's dogfood branch. Its delay solver calls the retained-history snapshots of the dde-history-snapshots record, so this revision does not compile without them. Earlier Jacobian, recoverable-error, rk45 tolerance, audit and unit-scale event changes are retained."
         },
         {
           "name": "Stan language signatures for the PMX DDE solver",
@@ -398,6 +406,15 @@
           ],
           "result": "passed",
           "detail": "On 2026-12-03 all 4 event-level tests passed on this exact Math candidate, whose subtree is byte-identical to published Torsten 272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a. The one shared four-test run covers small nonzero gradients and the exact-zero control, transient mass-unit scales down to 1e-16, steady-state event actions, and DDE amount/bioavailability sensitivities. The component owner separately retained all 4 tests failing on 23e48a0 and passing on 272e0e8; those are prior runs, not additional tests here. This same consumer run is cited by torsten-integration and both event problem entries and must be counted once. No full solver suite, MPI transport, sanitizer, alternate-platform, scientific or performance coverage, nor library rebuild, is claimed."
+        },
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math 2c303556c3441bcace4f7fc92635e0dea4c210a4, Linux x86_64, GCC 13.3.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "stan/math/torsten/test/unit/*_test.cpp (all 79 files)"
+          ],
+          "result": "passed",
+          "detail": "Torsten's whole unit suite passed 2575 tests in all 79 files on this exact candidate, whose subtree is byte-identical to published Torsten bcdb7b8bd7a440aee597d186a96157ff765930fa. Among them pmx_solve_dde_rk45_test passed 12, pmx_dde_controls_test 5 and pmx_dde_history_test 6. Built without TORSTEN_MPI, so 12 of the MPI and cross-chain files compile to no tests. No sanitizer, alternate-platform or performance coverage is claimed."
         }
       ]
     },
@@ -1641,6 +1658,181 @@
           ],
           "result": "passed",
           "detail": "On 2026-12-03 all 4 event-level tests passed on this exact Math candidate, whose subtree is byte-identical to published Torsten 272e0e8a092ae247f6c9bc86ae2b02e3777dcf6a. The one shared four-test run covers small nonzero gradients and the exact-zero control, transient mass-unit scales down to 1e-16, steady-state event actions, and DDE amount/bioavailability sensitivities. The component owner separately retained all 4 tests failing on 23e48a0 and passing on 272e0e8; those are prior runs, not additional tests here. This same consumer run is cited by torsten-integration and both event problem entries and must be counted once. No full solver suite, MPI transport, sanitizer, alternate-platform, scientific or performance coverage, nor library rebuild, is claimed."
+        }
+      ]
+    },
+    {
+      "id": "dde-history-snapshots",
+      "role": "shared",
+      "title": "Feature: Owned snapshots of the retained DDE history and their continuous comparison",
+      "summary": "Feature. The resumable DDE integrator can hand out an owned copy of its retained history over the last maximal delay: the constant pre-start history, the dense output pieces of every augmented component, and the left and right limits at each jump or right-hand-side change, with first-order phase sensitivities. A continuous componentwise comparison of two such windows, translated to a common time, lets a caller decide when a periodic regimen has converged over the whole delay window rather than at one time point.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "d2769f938dd7eeff11f0d9572a86a1193085eebf",
+            "title": "Add owned DDE history snapshots and continuous comparison",
+            "original": [
+              "d2769f938dd7eeff11f0d9572a86a1193085eebf"
+            ]
+          }
+        ],
+        "why_together": "One commit adds stan/math/prim/functor/dde_history.hpp, the snapshot method of the integrator and their regression tests. It reached this branch by the merge of dde-solver 877282bb51 (c3caafc00c); dogfood's own breakpoint repair (dde-reachable-breakpoints) changes a different class of the same header."
+      },
+      "depends_on": [
+        "dde-core"
+      ],
+      "requires": [],
+      "validation": [
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math 2c303556c3441bcace4f7fc92635e0dea4c210a4, Linux x86_64, GCC 13.3.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "test/unit/math/prim/functor/dde_retard_integrator_test.cpp",
+            "test/unit/math/rev/functor/dde_retard_integrator_rev_test.cpp",
+            "test/unit/math/prim/functor/dde_rk45_test.cpp",
+            "test/unit/math/rev/functor/dde_rk45_rev_test.cpp",
+            "test/unit/math/rev/functor/dde_jacobian_rev_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "57 tests passed in the five DDE files on the merged candidate, including the history snapshot and comparison regressions in dde_retard_integrator_test and dde_retard_integrator_rev_test, together with dogfood's lazy breakpoint generation."
+        }
+      ]
+    },
+    {
+      "id": "log-modified-bessel-large-argument",
+      "role": "fix",
+      "title": "log_modified_bessel_first_kind loses accuracy for large arguments at orders above one",
+      "summary": "For z > 100 and orders other than 0 and 1, the asymptotic expansion was used only when three correction terms reached double precision; otherwise the long log-series recurrence ran and accumulated rounding. At v = 2, z = 38416 the scaled value exp(-z) I_v(z) was 5.5e-8 too small (relative). For z > 100 and v^2 <= z the function now sums twenty terms of the large-argument expansion, scaled to avoid overflow; the error drops to the rounding of the returned logarithm.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "d3a2b39f910b456502cef6ec9620c9a1717af7ed",
+            "title": "Improve log Bessel accuracy for large arguments",
+            "original": [
+              "d3a2b39f910b456502cef6ec9620c9a1717af7ed"
+            ]
+          }
+        ],
+        "why_together": "One commit changes the function and adds its regression tests. It reached this branch by the merge of dde-solver 877282bb51 (c3caafc00c), which keeps upstream develop's lmultiply calls and include set."
+      },
+      "depends_on": [],
+      "requires": [],
+      "validation": [
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math d3a2b39f910b456502cef6ec9620c9a1717af7ed, GCC 15.2.0, C++17",
+          "tests": [
+            "test/unit/math/prim/fun/log_modified_bessel_first_kind_test.cpp",
+            "test/unit/math/mix/fun/log_modified_bessel_first_kind_first_order_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "Run when the fix landed on dde-solver: at v = 2, z = 38416 the relative error of the scaled value went from -5.53e-8 to +2.04e-12 against an 80-digit mpmath reference. The regression tests cover first derivatives, integer inputs and arguments up to 1e308."
+        },
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math 2c303556c3441bcace4f7fc92635e0dea4c210a4, Linux x86_64, GCC 13.3.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "test/unit/math/prim/fun/log_modified_bessel_first_kind_test.cpp",
+            "test/unit/math/mix/fun/log_modified_bessel_first_kind_test.cpp",
+            "test/unit/math/mix/fun/log_modified_bessel_first_kind_first_order_test.cpp",
+            "test/unit/math/prim/prob/von_mises_test.cpp",
+            "test/unit/math/mix/prob/von_mises_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "On the merged candidate, tests passed per file: prim/fun/log_modified_bessel_first_kind_test 5, mix/fun/log_modified_bessel_first_kind_test 2, mix/fun/log_modified_bessel_first_kind_first_order_test 1, prim/prob/von_mises_test 7, mix/prob/von_mises_test 1. von_mises_lpdf is the function's only other caller in Stan Math."
+        }
+      ]
+    },
+    {
+      "id": "torsten-dde-step-count-validation",
+      "role": "fix",
+      "title": "pmx_solve_dde_rk45 converts invalid step-count controls without checking them",
+      "summary": "pmx_solve_dde_rk45 receives max_num_steps and the steady-state max_num_steps as doubles, also from Stan programs, and converted them to long unchecked: NaN, infinity or a value beyond long's range made the conversion undefined. The periodic steady-state burn-in also counted periods in int, narrowing a larger limit. Both controls are now checked (finite, at least 1, inside long's range) before conversion, with errors that name the control, and periods are counted in long.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "2c303556c3441bcace4f7fc92635e0dea4c210a4",
+            "title": "Pull nsiccha/torsten_math dogfood bcdb7b8 (DDE step counts and steady-state history) into the Torsten subtree",
+            "original": [
+              "2c303556c3441bcace4f7fc92635e0dea4c210a4"
+            ]
+          }
+        ],
+        "why_together": "One subtree merge imports both delay-solver repairs and their two regression files. Each repair has its own entry; both cite the same merge and consumer run."
+      },
+      "depends_on": [
+        "torsten-integration"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten DDE step-count repair",
+          "repo": "nsiccha/torsten_math",
+          "sha": "1530f71fe6175564adb24752a3adaaa0b1ee448a",
+          "why": "The component repair and its five-test regression file pmx_dde_controls_test, embedded by the subtree merge."
+        }
+      ],
+      "validation": [
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math 2c303556c3441bcace4f7fc92635e0dea4c210a4, Linux x86_64, GCC 13.3.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_dde_controls_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 5 tests passed: defaults and fractional truncation, invalid counts rejected before conversion, the largest representable count, error messages naming the control, and a steady-state limit above INT_MAX. This is the same Torsten suite run cited by torsten-integration."
+        }
+      ]
+    },
+    {
+      "id": "torsten-dde-periodic-history-convergence",
+      "role": "fix",
+      "title": "pmx_solve_dde_rk45 accepts a periodic steady state before the delayed response has converged",
+      "summary": "For a steady-state dose with an interval (ss = 1, II > 0) the delay solver stopped the burn-in once the state at two successive doses agreed within the steady-state tolerances. The state between doses, which the delay carries forward, and the parameter sensitivities were not compared, so the burn-in could stop before a delayed response had arrived, return unconverged gradients, or accept an orbit that repeats only every two intervals. Acceptance now compares the whole retained delay window, its sensitivities and the limits at each dose between adjacent periods, and a regimen that does not converge within the period limit raises an error.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "2c303556c3441bcace4f7fc92635e0dea4c210a4",
+            "title": "Pull nsiccha/torsten_math dogfood bcdb7b8 (DDE step counts and steady-state history) into the Torsten subtree",
+            "original": [
+              "2c303556c3441bcace4f7fc92635e0dea4c210a4"
+            ]
+          }
+        ],
+        "why_together": "One subtree merge imports both delay-solver repairs and their two regression files. Each repair has its own entry; both cite the same merge and consumer run."
+      },
+      "depends_on": [
+        "torsten-integration",
+        "dde-history-snapshots"
+      ],
+      "requires": [
+        {
+          "name": "Published Torsten DDE retained-history repair",
+          "repo": "nsiccha/torsten_math",
+          "sha": "bcdb7b8bd7a440aee597d186a96157ff765930fa",
+          "why": "The component repair and its six-test regression file pmx_dde_history_test, embedded by the subtree merge."
+        }
+      ],
+      "validation": [
+        {
+          "base": "3d16e8f14e620e2cd35cc59bf92766ad98a9559b",
+          "native_build": "Stan Math 2c303556c3441bcace4f7fc92635e0dea4c210a4, Linux x86_64, GCC 13.3.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_dde_history_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 6 tests passed: a long-run positive control, values and gradients across the delay window, zero values whose sensitivities have not converged, a burn-in shorter than the delay, a decimal interval with moving-dose gradients, and a period-two orbit. The component owner separately recorded these defects failing on the predecessor; that is a prior run, not part of this one. This is the same Torsten suite run cited by torsten-integration."
         }
       ]
     }
