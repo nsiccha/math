@@ -10,6 +10,8 @@ namespace {
 
 using stan::math::coupled_dde_system;
 using stan::math::var;
+using stan::math::internal::compare_history;
+using stan::math::internal::dde_history_side;
 using stan::math::internal::dde_retard_integrator;
 using stan::test::dde::dosing_rhs;
 using stan::test::dde::dosing_schedule;
@@ -27,6 +29,57 @@ Eigen::VectorXd vec(std::initializer_list<double> values) {
   }
   return v;
 }
+
+struct history_quadratic_rhs {
+  bool moving_origin = true;
+  double fixed_origin = 0;
+  template <typename T_t, typename T_y, typename T_lag, typename T_p>
+  Eigen::Matrix<stan::return_type_t<T_t, T_y, T_lag, T_p>, Eigen::Dynamic, 1>
+  operator()(const T_t& t, const T_y&, const T_lag&, std::ostream*,
+             const T_p& p) const {
+    Eigen::Matrix<stan::return_type_t<T_t, T_y, T_lag, T_p>, Eigen::Dynamic, 1>
+        out(1);
+    out(0) = 2 * (t - (moving_origin ? p : T_p(fixed_origin)));
+    return out;
+  }
+};
+
+// y(t,p) = (t-p)^2. The returned history owns doubles only, after both the
+// system and the nested autodiff arena have been destroyed.
+stan::math::internal::dde_history_snapshot quadratic_history(double p_value,
+                                                             bool moving_origin
+                                                             = true) {
+  stan::math::nested_rev_autodiff nested;
+  history_quadratic_rhs rhs{moving_origin, p_value};
+  var p = p_value;
+  const Eigen::VectorXd y0 = vec({p_value * p_value});
+  const Eigen::VectorXd tau = vec({1});
+  using system_t
+      = coupled_dde_system<history_quadratic_rhs, double, Eigen::VectorXd, var>;
+  system_t system(rhs, y0, tau, nullptr, p);
+  dde_retard_integrator<system_t> it("history", system, {1}, 1e-12, 1e-12,
+                                     100000);
+  const auto initial
+      = vec({p_value * p_value, moving_origin ? 2 * p_value : 0});
+  it.start(0, initial, initial);
+  it.advance_to(p_value + 1);
+  return it.snapshot_history();
+}
+
+struct history_rate_system {
+  double rate = 0;
+  size_t size() const { return 2; }
+  size_t num_states() const { return 1; }
+  size_t num_lag_derivatives() const { return 0; }
+  Eigen::MatrixXd delay_sensitivities() const {
+    return Eigen::MatrixXd::Zero(1, 1);
+  }
+  void operator()(double, const Eigen::VectorXd&, const Eigen::MatrixXd&,
+                  const Eigen::MatrixXd&, Eigen::VectorXd& dz) const {
+    dz(0) = rate;
+    dz(1) = 0;
+  }
+};
 
 // Parameters of the dosing tests: theta = (k, k2, dose_time, dose,
 // infusion_duration), then the delays tau_1, tau_2.
@@ -200,6 +253,89 @@ TEST_F(AgradRev, dde_retard_integrator_unit_jump_sensitivities) {
   }
   // at t = tau the state is the right limit
   EXPECT_NEAR(out[1](2), a_val, 1e-9);
+}
+
+TEST_F(AgradRev, dde_history_phase_sensitivities_and_finite_differences) {
+  const auto previous = quadratic_history(0, false);
+  const auto current = quadratic_history(1);
+  stan::math::internal::dde_history_translation translation;
+  translation.shift = 1;
+  const auto raw = compare_history(current, previous, translation);
+  EXPECT_LT(raw.max_abs_difference(0), 1e-10);
+  EXPECT_NEAR(raw.max_abs_difference(1), 2, 1e-10);
+  // Both solve the same phase curve, but their raw fixed-time sensitivities
+  // differ from the zero derivative of that curve at fixed phase.
+  EXPECT_NEAR(current.value(1.37)(1), -0.74, 1e-10);
+  translation.current_time_sensitivities = vec({1});
+  translation.previous_time_sensitivities = vec({0});
+  const auto phase = compare_history(current, previous, translation);
+  EXPECT_LT(phase.max_abs_difference.maxCoeff(), 1e-10);
+  EXPECT_NEAR(current.value(1.37, dde_history_side::right, vec({1}))(1), 0,
+              1e-10);
+
+  const double eps = 1e-5;
+  const auto plus = quadratic_history(1 + eps);
+  const auto minus = quadratic_history(1 - eps);
+  for (double phase_time : {0.17, 0.37, 0.83}) {
+    const double t = 1 + phase_time;
+    const double fixed_fd = (plus.value(t)(0) - minus.value(t)(0)) / (2 * eps);
+    const double phase_fd
+        = (plus.value(t + eps)(0) - minus.value(t - eps)(0)) / (2 * eps);
+    EXPECT_NEAR(current.value(t)(1), fixed_fd, 1e-8);
+    EXPECT_NEAR(current.value(t, dde_history_side::right, vec({1}))(1),
+                phase_fd, 1e-8);
+  }
+  translation.current_time_sensitivities = vec({0});
+  EXPECT_GT(
+      compare_history(current, previous, translation).max_abs_difference(1),
+      1.9);
+}
+
+TEST_F(AgradRev, dde_history_sensitivity_jumps_and_rhs_sides) {
+  history_rate_system system;
+  dde_retard_integrator<history_rate_system> it("history", system, {1}, 1e-12,
+                                                1e-12, 100000);
+  it.start(0, vec({0, 0}), vec({0, 0}));
+  it.advance_to(0.25);
+  const auto before = it.snapshot_history();
+  it.jump(vec({0, 3}), Eigen::VectorXd());
+  it.jump(vec({0, -3}), Eigen::VectorXd());
+  const auto transient = it.snapshot_history();
+  EXPECT_EQ(compare_history(transient, before).max_abs_difference(1), 3);
+  EXPECT_EQ(compare_history(transient, before).max_abs_difference(0), 0);
+  it.change_rhs(vec({1}), [&] { system.rate = 2; });
+  const auto history = it.snapshot_history();
+  EXPECT_EQ(history.value(0.25, dde_history_side::left)(1), 0);
+  EXPECT_EQ(history.value(0.25, dde_history_side::right)(1), -2);
+  EXPECT_EQ(history.value(0.25, dde_history_side::right, vec({1}))(1), 0);
+  it.advance_to(1.25);
+  const auto boundary = it.snapshot_history();
+  EXPECT_EQ(boundary.value(0.25, dde_history_side::left)(1), 0);
+  EXPECT_EQ(boundary.value(0.25, dde_history_side::right)(1), -2);
+  EXPECT_EQ(history.value(0.25, dde_history_side::right)(1), -2);
+}
+
+TEST_F(AgradRev, dde_history_keeps_delay_crossing_limits) {
+  scalar_lag_rhs rhs;
+  const Eigen::VectorXd y0 = vec({0});
+  vector_v tau(1);
+  tau << 0.8;
+  var a = 0.7;
+  using system_t = coupled_dde_system<scalar_lag_rhs, double, vector_v, var>;
+  system_t system(rhs, y0, tau, nullptr, a);
+  dde_retard_integrator<system_t> it("history", system, {0.8}, 1e-12, 1e-12,
+                                     100000);
+  it.start(0, vec({0, 0, 0}), vec({0, 0, 0}));
+  it.jump(vec({1, 0, 0}), Eigen::VectorXd());
+  it.advance_to(0.8);
+  const auto history = it.snapshot_history();
+  EXPECT_NEAR(history.value(0.8, dde_history_side::left)(2), 0, 1e-10);
+  EXPECT_NEAR(history.value(0.8, dde_history_side::right)(2), 0.7, 1e-10);
+  // Evaluating on the moving crossing t=tau cancels that sensitivity jump.
+  EXPECT_NEAR(history.value(0.8, dde_history_side::left, vec({0, 1}))(2), 0,
+              1e-10);
+  EXPECT_NEAR(history.value(0.8, dde_history_side::right, vec({0, 1}))(2), 0,
+              1e-10);
 }
 
 // Sensitivities of the dosing schedule with respect to k, k2, the time and

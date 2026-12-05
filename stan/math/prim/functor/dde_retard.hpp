@@ -58,8 +58,10 @@
 #include <stan/math/prim/meta.hpp>
 #include <stan/math/prim/err.hpp>
 #include <stan/math/prim/fun/Eigen.hpp>
+#include <stan/math/prim/functor/dde_history.hpp>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <queue>
@@ -336,6 +338,33 @@ class dde_dense_history {
     }
   }
 
+  /** Copy retained dense coefficients, converting Shampine's basis to powers.
+   */
+  std::vector<dde_history_piece> snapshot_pieces(double begin,
+                                                 double end) const {
+    std::vector<dde_history_piece> pieces;
+    pieces.reserve(this->end() - first_);
+    for (size_t k = first_; k < this->end(); ++k) {
+      const size_t i = k - offset_;
+      const double right = i + 1 < x_.size() ? x_[i + 1] : end;
+      if (right <= begin) {
+        continue;
+      }
+      const Eigen::Matrix<long double, Eigen::Dynamic, 5> c
+          = coefficients(i).cast<long double>();
+      dde_history_piece piece{
+          std::max(begin, x_[i]), right, x_[i], h_[i],
+          Eigen::Matrix<long double, Eigen::Dynamic, 5>(n_, 5)};
+      piece.coefficients.col(0) = c.col(0);
+      piece.coefficients.col(1) = c.col(1) + c.col(2);
+      piece.coefficients.col(2) = c.col(3) + c.col(4) - c.col(2);
+      piece.coefficients.col(3) = -c.col(3) - 2 * c.col(4);
+      piece.coefficients.col(4) = c.col(4);
+      pieces.push_back(std::move(piece));
+    }
+    return pieces;
+  }
+
  private:
   Eigen::Map<const Eigen::MatrixXd> coefficients(size_t i) const {
     return Eigen::Map<const Eigen::MatrixXd>(cont_.data() + 5 * n_ * i, n_, 5);
@@ -536,6 +565,55 @@ class dde_retard_integrator {
   }
 
   /**
+   * Own the complete [time() - max(tau), time()] history, including constant
+   * pre-start history, all augmented components and ordered jump limits.
+   * The returned value survives subsequent calls and integrator destruction.
+   * integrated_begin() separates initial history from integrated history.
+   * compare_history() compares translated windows continuously; the caller
+   * decides tolerances and how much integrated history convergence requires.
+   *
+   * The integrator retains action states in bounded storage even before the
+   * first snapshot. For sensitivity systems, it also evaluates the base RHS
+   * on each action side to support phase sensitivities at those limits.
+   * Snapshotting itself performs at most the cached derivative() evaluation.
+   *
+   * @throw std::domain_error if called before start()
+   */
+  dde_history_snapshot snapshot_history() {
+    if (!started_) {
+      throw_domain_error(function_name_, "", x_,
+                         "snapshot_history called before start at time (", ")");
+    }
+    const double begin = x_ - tau_max_;
+    dde_history_snapshot out(begin, x_, std::max(begin, t_start_), num_states_,
+                             n_);
+    if (begin < t_start_) {
+      dde_history_piece initial{
+          begin, t_start_, begin, 1,
+          Eigen::Matrix<long double, Eigen::Dynamic, 5>::Zero(n_, 5)};
+      initial.coefficients.col(0) = phi_.cast<long double>();
+      out.pieces_.push_back(std::move(initial));
+    }
+    auto pieces = history_.snapshot_pieces(begin, x_);
+    for (auto& piece : pieces) {
+      out.pieces_.push_back(std::move(piece));
+    }
+    for (const auto& limit : history_limits_) {
+      if (limit.time >= begin) {
+        out.limits_.push_back(limit);
+      }
+    }
+    if (out.limits_.empty() || out.limits_.back().time != x_) {
+      Eigen::VectorXd f;
+      if (num_params_ > 0) {
+        f = derivative().head(num_states_);
+      }
+      out.limits_.push_back({x_, y_, std::move(f)});
+    }
+    return out;
+  }
+
+  /**
    * Start (or restart) the integration at t0, forgetting the history.
    *
    * @param t0 initial time
@@ -570,6 +648,9 @@ class dde_retard_integrator {
     need_initial_step_ = true;
     facold_ = 1e-4;
     reject_ = false;
+    history_limits_.clear();
+    record_history_limit(phi_, Eigen::VectorXd::Zero(num_states_));
+    record_history_limit();
   }
 
   /**
@@ -703,6 +784,10 @@ class dde_retard_integrator {
           num_steps = 0;
         }
         history_.forget_before(x_ - tau_max_);
+        while (!history_limits_.empty()
+               && history_limits_.front().time < x_ - tau_max_) {
+          history_limits_.pop_front();
+        }
         if (std::fabs(hnew) > hmax) {
           hnew = hmax;
         }
@@ -741,6 +826,7 @@ class dde_retard_integrator {
   void jump(const Eigen::VectorXd& dz, const Eigen::VectorXd& du_dtheta) {
     check_size_match(function_name_, "state jump", dz.size(), "system", n_);
     check_time_sensitivities(du_dtheta);
+    record_history_limit();
     const bool moves = num_params_ > 0 && du_dtheta.size() > 0
                        && !(du_dtheta.array() == 0).all();
     Eigen::VectorXd f_left;
@@ -770,6 +856,7 @@ class dde_retard_integrator {
     }
     k1_stale_ = true;
     restart_step_control();
+    record_history_limit();
   }
 
   /**
@@ -786,6 +873,7 @@ class dde_retard_integrator {
   template <typename Change>
   void change_rhs(const Eigen::VectorXd& du_dtheta, Change&& change) {
     check_time_sensitivities(du_dtheta);
+    record_history_limit();
     const bool moves = num_params_ > 0 && du_dtheta.size() > 0
                        && !(du_dtheta.array() == 0).all();
     Eigen::VectorXd f_left;
@@ -803,9 +891,30 @@ class dde_retard_integrator {
     }
     k1_stale_ = true;
     restart_step_control();
+    record_history_limit();
   }
 
  private:
+  void record_history_limit(const Eigen::VectorXd& state,
+                            const Eigen::VectorXd& derivative) {
+    Eigen::VectorXd f = num_params_ > 0 ? derivative : Eigen::VectorXd();
+    if (!history_limits_.empty() && history_limits_.back().time == x_
+        && history_limits_.back().state == state
+        && history_limits_.back().derivative == f) {
+      return;
+    }
+    history_limits_.push_back({x_, state, std::move(f)});
+  }
+
+  void record_history_limit() {
+    Eigen::VectorXd f;
+    if (num_params_ > 0) {
+      ensure_k1();
+      f = k1_.head(num_states_);
+    }
+    record_history_limit(y_, f);
+  }
+
   /**
    * A time at which the state or its first derivative is discontinuous. It
    * starts a new segment of the history.
@@ -1042,6 +1151,8 @@ class dde_retard_integrator {
    * @param tol tolerance of the breakpoints
    */
   void land(bool at_end, double tol) {
+    const size_t old_limits = history_limits_.size();
+    record_history_limit(y_, k1_.head(num_states_));
     bool restart = false;
     bool new_discontinuity = false;
     bool new_state_jump = false;
@@ -1075,6 +1186,11 @@ class dde_retard_integrator {
       } else {
         rhs(x_, y_, k1_);
       }
+      record_history_limit();
+    } else {
+      while (history_limits_.size() > old_limits) {
+        history_limits_.pop_back();
+      }
     }
   }
 
@@ -1096,17 +1212,18 @@ class dde_retard_integrator {
       if (d.time_sensitivities[k - 1].size() > 0) {
         dt_dtheta += d.time_sensitivities[k - 1];
       }
-      if ((dt_dtheta.array() == 0).all()) {
-        continue;
-      }
       lags(x_, z_lag, z_lag_deriv);
       z_lag.col(j) = d.states[k - 1];
       system_(x_, y_, z_lag, z_lag_deriv, f_left);
       z_lag.col(j) = d.states[k];
       system_(x_, y_, z_lag, z_lag_deriv, f_right);
-      add_time_shift(f_left.head(num_states_) - f_right.head(num_states_),
-                     dt_dtheta);
-      changed = true;
+      record_history_limit(y_, f_left.head(num_states_));
+      if (!(dt_dtheta.array() == 0).all()) {
+        add_time_shift(f_left.head(num_states_) - f_right.head(num_states_),
+                       dt_dtheta);
+        changed = true;
+      }
+      record_history_limit(y_, f_right.head(num_states_));
     }
     return changed;
   }
@@ -1143,6 +1260,7 @@ class dde_retard_integrator {
   double tau_max_;
   dde_breakpoints breakpoints_;
   dde_dense_history history_;
+  std::deque<dde_history_limit> history_limits_;
   std::vector<discontinuity> discontinuities_;
   /// index of the segment of the history that lagged argument j is in, or -1
   /// for the initial history
