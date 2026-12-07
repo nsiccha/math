@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "78ef8fdc7441235a7884b4db8e3aa098d35c6919"
+    "sha": "48f565054e2800157c1929d95e5beced3b13781a"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "e78c44c530a6313191bc7fceb0f5a1f0faeed487"
   },
-  "prepared_at": "2026-12-05T06:48:48Z",
+  "prepared_at": "2026-12-07T07:09:01Z",
   "problems": [
     {
       "id": "dde-core",
@@ -1858,6 +1858,273 @@
           ],
           "result": "passed",
           "detail": "All 6 tests passed: a long-run positive control, values and gradients across the delay window, zero values whose sensitivities have not converged, a burn-in shorter than the delay, a decimal interval with moving-dose gradients, and a period-two orbit. The component owner separately recorded these defects failing on the predecessor; that is a prior run, not part of this one. This is the same Torsten suite run cited by torsten-integration."
+        }
+      ]
+    },
+    {
+      "id": "large-shape-cancellation",
+      "role": "fix",
+      "title": "Negative binomial, beta-binomial and related densities lose their shape derivatives at large shape parameters",
+      "summary": "Several lpmfs and lpdfs took differences of lgamma, lbeta or digamma at large shapes, which cancel: the precision derivative of the negative binomial was digamma(n + phi) - digamma(phi), so d logp / d log(phi) was off by 0.71 at phi = 1e14 and by 71 at phi = 1e16 (the exact values are below 1e-12), and neg_binomial_2_log_glm_lpmf's log density was off by up to 68. Chains sampling phi or a beta-binomial concentration on the log scale stall there. Upstream's pull request adds digamma_diff and log ratios of rising factorials and uses them in the negative binomial, beta-binomial, beta-negative-binomial, Dirichlet-multinomial, Student-t, LKJ and Yule-Simon functions and the lbeta derivatives; the errors drop to rounding.",
+      "repairs": [],
+      "upstream_refs": [
+        {
+          "url": "https://github.com/stan-dev/math/issues/3153",
+          "relation": "reports"
+        },
+        {
+          "url": "https://github.com/stan-dev/math/issues/1578",
+          "relation": "reports"
+        },
+        {
+          "url": "https://github.com/stan-dev/math/pull/3434",
+          "relation": "fixes"
+        }
+      ],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "919ae4c5884ec0cfdd9e41c44268befb7f5a7b3a",
+            "title": "Add digamma_diff for digamma differences without cancellation",
+            "original": [
+              "919ae4c5884ec0cfdd9e41c44268befb7f5a7b3a"
+            ]
+          },
+          {
+            "sha": "a8251814afe8e73bff1f1af7bf5f032d4e524144",
+            "title": "Add internal helpers for log ratios of rising factorials",
+            "original": [
+              "a8251814afe8e73bff1f1af7bf5f032d4e524144"
+            ]
+          },
+          {
+            "sha": "82900c8554171f2e4bd11f55263a511ea4ceb72d",
+            "title": "Avoid the lbeta cancellation in beta_binomial_lpmf at large shapes",
+            "original": [
+              "82900c8554171f2e4bd11f55263a511ea4ceb72d"
+            ]
+          },
+          {
+            "sha": "58a339b4909836c07a56a56dd2e774a36fec4c76",
+            "title": "Avoid the cancellation in the beta_binomial cdfs at large shapes",
+            "original": [
+              "58a339b4909836c07a56a56dd2e774a36fec4c76"
+            ]
+          },
+          {
+            "sha": "25f9d3dbaa638b9796984ab933b256a8d35bb79e",
+            "title": "Avoid the cancellation in beta_neg_binomial at large shapes",
+            "original": [
+              "25f9d3dbaa638b9796984ab933b256a8d35bb79e"
+            ]
+          },
+          {
+            "sha": "fa5573904f376a11251833e0fe08b8a9b2bc4311",
+            "title": "Use digamma_diff in the negative binomial gradients",
+            "original": [
+              "fa5573904f376a11251833e0fe08b8a9b2bc4311"
+            ]
+          },
+          {
+            "sha": "38af31d08930c03811fa36c463cc7f7f3eb99c34",
+            "title": "Use digamma_diff in dirichlet_multinomial_lpmf",
+            "original": [
+              "38af31d08930c03811fa36c463cc7f7f3eb99c34"
+            ]
+          },
+          {
+            "sha": "ceec7d3e463baf03fdacbbb6990f813522a6dce1",
+            "title": "Avoid the lgamma cancellation in the lkj_corr constant",
+            "original": [
+              "ceec7d3e463baf03fdacbbb6990f813522a6dce1"
+            ]
+          },
+          {
+            "sha": "0acd8e9c3cd100e5ee6a6a168e616c7396055ac9",
+            "title": "Avoid the lgamma cancellation in the yule_simon cdfs",
+            "original": [
+              "0acd8e9c3cd100e5ee6a6a168e616c7396055ac9"
+            ]
+          },
+          {
+            "sha": "60ca002dfc9e4df850b1c45c43b095b95dc6f895",
+            "title": "Use digamma_diff in the derivatives of lbeta at large arguments",
+            "original": [
+              "60ca002dfc9e4df850b1c45c43b095b95dc6f895"
+            ]
+          },
+          {
+            "sha": "b05cbd11cfbcc8b13bbf5c455d67c5fe932b2a93",
+            "title": "Avoid the lgamma cancellation in student_t, multi_student_t and yule_simon_lpmf",
+            "original": [
+              "b05cbd11cfbcc8b13bbf5c455d67c5fe932b2a93"
+            ]
+          },
+          {
+            "sha": "f24ee3a717f7fcb6e1a1d7a5dfc9279e769215ec",
+            "title": "Test the large-shape accuracy of the repaired distributions",
+            "original": [
+              "f24ee3a717f7fcb6e1a1d7a5dfc9279e769215ec"
+            ]
+          },
+          {
+            "sha": "9b9cc5192f5eeec53ff2998d757d32dd2dbb0e25",
+            "title": "Port the large-shape repairs to OpenCL",
+            "original": [
+              "9b9cc5192f5eeec53ff2998d757d32dd2dbb0e25"
+            ]
+          },
+          {
+            "sha": "f950044e363e99303b3e9064519d034d324a70af",
+            "title": "Fix the n range check and the phi derivative sum in two OpenCL lpmfs",
+            "original": [
+              "f950044e363e99303b3e9064519d034d324a70af"
+            ]
+          },
+          {
+            "sha": "468ff26dbbe32fa2c662e03ae0474cce54431270",
+            "title": "Use the AgradRev fixture in the new rev tests and remove a C-style cast",
+            "original": [
+              "468ff26dbbe32fa2c662e03ae0474cce54431270"
+            ]
+          },
+          {
+            "sha": "01c1a90f877c1b97115390130c6df55ba25fc1ce",
+            "title": "Compute the negative binomial GLM partials without exp(theta) and lchoose without rounding phi",
+            "original": [
+              "01c1a90f877c1b97115390130c6df55ba25fc1ce"
+            ]
+          },
+          {
+            "sha": "1c8afb741a069cb8ddea840a53bec514f052a848",
+            "title": "Evaluate log(mu + phi) once in neg_binomial_2_lpmf when phi is autodiff",
+            "original": [
+              "1c8afb741a069cb8ddea840a53bec514f052a848"
+            ]
+          },
+          {
+            "sha": "c962588c6d0e53d1a938a301b2e4cd1573069b4a",
+            "title": "Share exp(-|u|) and evaluate per-count terms once in neg_binomial_2_log_glm_lpmf",
+            "original": [
+              "c962588c6d0e53d1a938a301b2e4cd1573069b4a"
+            ]
+          },
+          {
+            "sha": "64407093ba35a8025c455997c2b38d532a75e682",
+            "title": "Add test rows and move tests requested in review",
+            "original": [
+              "64407093ba35a8025c455997c2b38d532a75e682"
+            ]
+          },
+          {
+            "sha": "5005dcaa824fc0c706988f9a7a1e6356c6963961",
+            "title": "Remove unused includes, restore the multi-work-group GLM test and fix comments",
+            "original": [
+              "5005dcaa824fc0c706988f9a7a1e6356c6963961"
+            ]
+          },
+          {
+            "sha": "35435f53dc60c0d275c471ead1cfad9ce36669b4",
+            "title": "Test the lbeta derivatives at large arguments for var and fvar",
+            "original": [
+              "35435f53dc60c0d275c471ead1cfad9ce36669b4"
+            ]
+          }
+        ],
+        "why_together": "These are the 21 commits of upstream pull request stan-dev/math#3434 by Aki Vehtari at its head 35435f53dc, carried unchanged until upstream merges it. The pull request branch also contains two merges of upstream develop (0377416157, 17b0b961ec), which bring nothing dogfood lacks. dogfood merges the head in 48f565054e; the only conflict was in test/unit/math/prim/prob/beta_binomial_test.cpp, where both sides appended tests and both are kept."
+      },
+      "depends_on": [],
+      "requires": [],
+      "validation": [
+        {
+          "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
+          "native_build": "Stan Math 48f565054e2800157c1929d95e5beced3b13781a, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "test/unit/math/fwd/fun/grad_reg_inc_beta_test.cpp",
+            "test/unit/math/fwd/prob/lkj_corr_test.cpp",
+            "test/unit/math/fwd/prob/multi_student_t_test.cpp",
+            "test/unit/math/laplace/laplace_marginal_neg_binomial_log_lpmf_test.cpp",
+            "test/unit/math/mix/fun/digamma_diff_test.cpp",
+            "test/unit/math/mix/fun/grad_reg_inc_beta_test.cpp",
+            "test/unit/math/mix/fun/lbeta_test.cpp",
+            "test/unit/math/mix/fun/log_rising_factorial_test.cpp",
+            "test/unit/math/mix/prob/dirichlet_multinomial_test.cpp",
+            "test/unit/math/mix/prob/glm_forward_mode_tape_test.cpp",
+            "test/unit/math/mix/prob/lkj_corr_test.cpp",
+            "test/unit/math/mix/prob/neg_binomial_2_log_glm_lpmf_test.cpp",
+            "test/unit/math/mix/prob/neg_binomial_2_log_test.cpp",
+            "test/unit/math/mix/prob/neg_binomial_test.cpp",
+            "test/unit/math/mix/prob/student_t_qf_test.cpp",
+            "test/unit/math/prim/fun/digamma_diff_test.cpp",
+            "test/unit/math/prim/fun/grad_reg_inc_beta_test.cpp",
+            "test/unit/math/prim/fun/lbeta_test.cpp",
+            "test/unit/math/prim/fun/log_rising_factorial_test.cpp",
+            "test/unit/math/prim/prob/beta_binomial_ccdf_log_test.cpp",
+            "test/unit/math/prim/prob/beta_binomial_cdf_log_test.cpp",
+            "test/unit/math/prim/prob/beta_binomial_test.cpp",
+            "test/unit/math/prim/prob/beta_neg_binomial_test.cpp",
+            "test/unit/math/prim/prob/dirichlet_multinomial_test.cpp",
+            "test/unit/math/prim/prob/lkj_corr_test.cpp",
+            "test/unit/math/prim/prob/multi_student_t_cholesky_test.cpp",
+            "test/unit/math/prim/prob/multi_student_t_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_2_ccdf_log_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_2_cdf_log_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_2_log_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_2_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_ccdf_log_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_cdf_log_test.cpp",
+            "test/unit/math/prim/prob/neg_binomial_test.cpp",
+            "test/unit/math/prim/prob/student_t_ccdf_log_test.cpp",
+            "test/unit/math/prim/prob/student_t_cdf_log_test.cpp",
+            "test/unit/math/prim/prob/student_t_qf_test.cpp",
+            "test/unit/math/prim/prob/student_t_test.cpp",
+            "test/unit/math/prim/prob/yule_simon_test.cpp",
+            "test/unit/math/rev/functor/integrate_1d_double_exponential_test.cpp",
+            "test/unit/math/rev/functor/integrate_1d_gauss_kronrod_test.cpp",
+            "test/unit/math/rev/functor/integrate_1d_impl_test.cpp",
+            "test/unit/math/rev/functor/integrate_1d_test.cpp",
+            "test/unit/math/rev/prob/beta_binomial_lpmf_test.cpp",
+            "test/unit/math/rev/prob/large_shapes_test.cpp",
+            "test/unit/math/rev/prob/lkj_corr_test.cpp",
+            "test/unit/math/rev/prob/multi_student_t2_test.cpp",
+            "test/unit/math/rev/prob/multi_student_t_cholesky_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_ccdf_log_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_cdf_log_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_cdf_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_log_glm_lpmf_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_ccdf_log_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_cdf_log_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_cdf_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 360 tests in these 56 files passed, among them the pull request's new large_shapes, digamma_diff and log_rising_factorial tests. The run covered the 61 test files the pull request affects; the other five do not compile on dogfood with or without this change (an unqualified value_of that Torsten's global using-directive makes ambiguous) and are the next entry."
+        },
+        {
+          "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
+          "native_build": "Stan Math 48f565054e2800157c1929d95e5beced3b13781a, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "test/unit/math/mix/prob/multi_student_t_cholesky_test.cpp",
+            "test/unit/math/mix/prob/multi_student_t_test.cpp",
+            "test/unit/math/rev/fun/lbeta_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_log_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "With only the unqualified value_of calls qualified as stan::math::value_of (in these files and in test/unit/math/test_ad_matvar.hpp), all 16 tests passed (3, 3, 2, 4 and 4). On dogfood before this change the same five files fail to compile in the same way; fixing them is separate dogfood upkeep."
+        },
+        {
+          "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
+          "native_build": "Stan Math 48f565054e2800157c1929d95e5beced3b13781a and 78ef8fdc7441235a7884b4db8e3aa098d35c6919, Linux x86_64, GCC 15.2.0, C++17, -O2",
+          "result": "passed",
+          "detail": "Precision derivatives against 34-digit references (__float128 finite sums), n in {0, 1, 7, 50, 150}, mu in {3, 42}. Largest error of d logp / d log(shape) at shape 1e16, before and after: neg_binomial_2_lpmf 71.1 and 2.4e-14, neg_binomial_2_log_lpmf 50 and 9.1e-14, neg_binomial_2_log_glm_lpmf 71.1 and 3.2e-14, neg_binomial_lpmf (alpha) 50 and 2.8e-14, beta_binomial_lpmf (alpha, N = 200) 24.3 and 1.4e-14. neg_binomial_2_log_glm_lpmf's log density error went from 68 to 7.6e-13."
+        },
+        {
+          "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
+          "native_build": "BridgeStan 2.9.0 with Stan Math 48f565054e2800157c1929d95e5beced3b13781a (before: BridgeStan's bundled Stan Math, identical to 78ef8fdc7441235a7884b4db8e3aa098d35c6919 in every file the pull request changes)",
+          "result": "passed",
+          "detail": "A Stan model with 8 counts, mu = 10.5 and phi = 1/cv^2, sampled as log(cv). At cv = 1e-7 (phi = 1e14), d logp / d log(cv) went from 4.26, 5.15 and 7.82 (neg_binomial_2, neg_binomial_2_log, neg_binomial_2_log_glm) to -3.3e-13, -1.6e-13 and -3.6e-13; the exact value is -3.5e-13 (mpmath, 60 digits). At cv = 1e-8 the GLM's log density went from 0 to the correct -19.1100650366."
         }
       ]
     }
