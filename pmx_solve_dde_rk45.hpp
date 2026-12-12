@@ -224,28 +224,37 @@ namespace torsten {
    *   y'(t) = f(t, y(t), y_lag(t), theta, x_r, x_i) + rate(t),
    * where column j of the nCmt x D matrix y_lag is y(t - tau[j]) and rate is
    * the sum of the infusions running at t. Before the first event, and
-   * after a reset (EVID 3 and 4), the state and its history are the constant
-   * y_hist. Bolus doses are jumps of the state, which the integrator lands
-   * on; ADDL/II, infusions, lag times and bioavailability are handled by
-   * Torsten's event machinery exactly as for <code>pmx_solve_rk45</code>.
+   * after a reset without steady state (EVID 3 and 4), the state and its
+   * history start at y_hist. The integrator lands on bolus jumps.
+   * Torsten handles ADDL/II, infusions, lag times and bioavailability
+   * as for <code>pmx_solve_rk45</code>.
    *
-   * Steady-state dosing (SS = 1) restarts from the steady state of the
-   * dose's regimen. With II > 0 it is found by burn-in: the regimen is
-   * integrated from y_hist for increasing pairs of adjacent period counts,
-   * ending at the actual dose time. Two fully integrated maximum-delay
-   * histories must agree within as_rtol / as_atol in every state and
-   * fixed-time sensitivity component, including one-sided action limits.
-   * Each burn-in is capped at as_max_num_steps dosing periods (an error
-   * if convergence is not reached); their total is less than four times
-   * that cap. Burn-in uses integration tolerances no looser than one
-   * hundredth of the convergence tolerances. The accepted history and
-   * integrator continue through subsequent transient events; a reset or
-   * constant-infusion steady state restores rtol / atol.
-   * With II = 0 (a constant infusion, AMT = 0) it is the
+   * With SS = 1 the regimen's steady state replaces the prior state and
+   * history. A reset-and-dose (EVID = 4) with SS = 2 does the same. An
+   * ordinary dose (EVID = 1) with SS = 2 throws std::domain_error because
+   * superposition is undefined for DDE history and fails for nonlinear
+   * systems.
+   *
+   * With II > 0, burn-ins of k - 1 and k periods from y_hist must agree
+   * just before the dose. The solution must also recur one dose earlier,
+   * including when the right hand side depends on time. Both checks use
+   * the full integrated maximum-delay history, including one-sided action
+   * limits, and require every state and sensitivity to agree within
+   * as_rtol / as_atol. The second check accounts for the change of phase
+   * when II is a parameter. These numerical checks cannot guarantee
+   * periodicity beyond the compared windows.
+   *
+   * Each burn-in is capped at as_max_num_steps dosing periods. The shorter
+   * burn-in must start strictly before the retained window. Insufficient
+   * history and failure of either check raise distinct domain errors.
+   * Total work is less than six times the cap in dosing periods. Burn-in
+   * uses tolerances no looser than one hundredth of the convergence
+   * tolerances. The accepted integrator continues through transient events.
+   * A reset or constant-infusion steady state restores rtol / atol.
+   *
+   * With II = 0 (constant infusion, AMT = 0), the steady state is the
    * equilibrium f(t, x, [x, ..., x]) + rate = 0, solved by Powell's method
-   * from y_hist. SS = 2 (adding a steady state to the current state) is
-   * refused: it relies on superposition, which nonlinear systems, and the
-   * history of a DDE, do not have.
+   * from y_hist.
    *
    * Gradients are available with respect to every input
    * <code>pmx_solve_rk45</code> accepts as a parameter, and to tau and
