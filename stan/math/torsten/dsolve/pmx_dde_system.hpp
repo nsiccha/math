@@ -115,6 +115,14 @@ namespace dsolve {
         msgs_(msgs),
         rhs_(nullptr) {}
 
+    // Keep the integrator's event grid fixed while evaluating the model
+    // and its Jacobian at the corresponding time in another dosing period.
+    PMXDdeSystem shifted(double offset) const {
+      auto copy = *this;
+      copy.time_offset_ += offset;
+      return copy;
+    }
+
     /**
      * Use the given right hand side from now on. The system keeps a
      * reference to it.
@@ -146,7 +154,8 @@ namespace dsolve {
       const stan::math::internal::ode_jacobian_pair<rhs_t, jac_t> f_jac(rhs_t(f_.f_),
                                                                          jac_t(f_.jac_));
       return stan::math::internal::eval_user_jacobian(
-          static_cast<const origs_t*>(nullptr), "pmx_solve_dde_rk45", f_jac, t,
+          static_cast<const origs_t*>(nullptr), "pmx_solve_dde_rk45", f_jac,
+          t + time_offset_,
           std::forward_as_tuple(y, y_lag), msgs_,
           std::forward_as_tuple(rhs.theta, *rhs.x_r, *rhs.x_i),
           rhs.theta.size() + rhs.x_r->size(), theta_columns_);
@@ -172,7 +181,8 @@ namespace dsolve {
     Eigen::VectorXd base(double t, const Eigen::VectorXd& y,
                          const Eigen::MatrixXd& y_lag) const {
       const PMXDdeRhs& rhs = *rhs_;
-      Eigen::VectorXd dy_dt = f_(t, y, y_lag, rhs.theta, *rhs.x_r, *rhs.x_i, msgs_);
+      Eigen::VectorXd dy_dt
+          = f_(t + time_offset_, y, y_lag, rhs.theta, *rhs.x_r, *rhs.x_i, msgs_);
       stan::math::check_size_match("pmx_solve_dde_rk45", "dy_dt", dy_dt.size(),
                                    "nCmt", n_);
       return dy_dt + rhs.rate;
@@ -187,7 +197,8 @@ namespace dsolve {
                                                  const Eigen::Matrix<T, -1, 1>& x) const {
       const PMXDdeRhs& rhs = *rhs_;
       const Eigen::Matrix<T, -1, -1> x_lag = x.replicate(1, d_);
-      Eigen::Matrix<T, -1, 1> res = f_(t, x, x_lag, rhs.theta, *rhs.x_r, *rhs.x_i, msgs_);
+      Eigen::Matrix<T, -1, 1> res
+          = f_(t + time_offset_, x, x_lag, rhs.theta, *rhs.x_r, *rhs.x_i, msgs_);
       stan::math::check_size_match("pmx_solve_dde_rk45", "dy_dt", res.size(),
                                    "nCmt", n_);
       return res + rhs.rate;
@@ -222,7 +233,8 @@ namespace dsolve {
       // the same variables as y: the history of an equilibrium is constant
       const Eigen::Matrix<var, -1, -1> y_lag = y.replicate(1, d_);
       std::vector<var> theta(rhs.theta.begin(), rhs.theta.end());
-      Eigen::Matrix<var, -1, 1> fy = f_(t, y, y_lag, theta, *rhs.x_r, *rhs.x_i, msgs_);
+      Eigen::Matrix<var, -1, 1> fy
+          = f_(t + time_offset_, y, y_lag, theta, *rhs.x_r, *rhs.x_i, msgs_);
       stan::math::check_size_match("pmx_solve_dde_rk45", "dy_dt", fy.size(),
                                    "nCmt", n_);
       jac_x.resize(n_, n_);
@@ -298,7 +310,8 @@ namespace dsolve {
       }
       std::vector<var> theta(rhs.theta.begin(), rhs.theta.end());
 
-      Eigen::Matrix<var, -1, 1> fy = f_(t, y, y_lag, theta, *rhs.x_r, *rhs.x_i, msgs_);
+      Eigen::Matrix<var, -1, 1> fy
+          = f_(t + time_offset_, y, y_lag, theta, *rhs.x_r, *rhs.x_i, msgs_);
       stan::math::check_size_match("pmx_solve_dde_rk45", "dy_dt", fy.size(),
                                    "nCmt", n_);
 
@@ -359,6 +372,7 @@ namespace dsolve {
     const bool lag_derivatives_;
     std::ostream* msgs_;
     const PMXDdeRhs* rhs_;
+    double time_offset_ = 0;
     /// the autodiff columns of a user Jacobian's argument block: theta's
     std::vector<size_t> theta_columns_;
   };
