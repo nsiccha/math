@@ -572,10 +572,10 @@ class dde_retard_integrator {
    * compare_history() compares translated windows continuously; the caller
    * decides tolerances and how much integrated history convergence requires.
    *
-   * The integrator retains action states in bounded storage even before the
-   * first snapshot. For sensitivity systems, it also evaluates the base RHS
-   * on each action side to support phase sensitivities at those limits.
-   * Snapshotting itself performs at most the cached derivative() evaluation.
+   * Retain ordered states even between simultaneous actions. Take the
+   * one-sided slopes from the adjacent steps and moving-event corrections.
+   * For sensitivity systems a snapshot at an action also needs the current
+   * right derivative, which is cached for the next step.
    *
    * @throw std::domain_error if called before start()
    */
@@ -583,6 +583,9 @@ class dde_retard_integrator {
     if (!started_) {
       throw_domain_error(function_name_, "", x_,
                          "snapshot_history called before start at time (", ")");
+    }
+    if (num_params_ > 0) {
+      ensure_k1();
     }
     const double begin = x_ - tau_max_;
     dde_history_snapshot out(begin, x_, std::max(begin, t_start_), num_states_,
@@ -603,13 +606,7 @@ class dde_retard_integrator {
         out.limits_.push_back(limit);
       }
     }
-    if (out.limits_.empty() || out.limits_.back().time != x_) {
-      Eigen::VectorXd f;
-      if (num_params_ > 0) {
-        f = derivative().head(num_states_);
-      }
-      out.limits_.push_back({x_, y_, std::move(f)});
-    }
+    record_current_limit(out.limits_);
     return out;
   }
 
@@ -650,7 +647,6 @@ class dde_retard_integrator {
     reject_ = false;
     history_limits_.clear();
     record_history_limit(phi_, Eigen::VectorXd::Zero(num_states_));
-    record_history_limit();
   }
 
   /**
@@ -715,6 +711,9 @@ class dde_retard_integrator {
     const double hmax = std::min(t1 - x_, tau_min_);
 
     ensure_k1();
+    if (at_action_time()) {
+      record_current_limit(history_limits_);
+    }
     if (need_initial_step_) {
       initial_step(hmax);
       need_initial_step_ = false;
@@ -825,38 +824,19 @@ class dde_retard_integrator {
    */
   void jump(const Eigen::VectorXd& dz, const Eigen::VectorXd& du_dtheta) {
     check_size_match(function_name_, "state jump", dz.size(), "system", n_);
-    check_time_sensitivities(du_dtheta);
-    record_history_limit();
-    const bool moves = num_params_ > 0 && du_dtheta.size() > 0
-                       && !(du_dtheta.array() == 0).all();
-    Eigen::VectorXd f_left;
-    if (moves) {
-      ensure_k1();
-      f_left = k1_.head(num_states_);
-    }
-    const Eigen::VectorXd z_left = y_;
-    y_ += dz;
-    discontinuity& d = discontinuity_here();
-    const bool base_jump = !(dz.head(num_states_).array() == 0).all();
-    if (!(dz.array() == 0).all() || moves) {
-      d.state_jump = true;
-    }
-    if (base_jump) {
-      if (!d.base_jump) {
-        d.base_jump = true;
-        d.states.push_back(z_left);
+    apply_action(du_dtheta, [&](auto& d) {
+      const bool base_jump = !(dz.head(num_states_).array() == 0).all();
+      if (base_jump && !d.base_jump) {
+        d.states.push_back(y_);
       }
-      d.states.push_back(y_);
-      d.time_sensitivities.push_back(du_dtheta);
-    }
-    if (moves) {
-      Eigen::VectorXd f_right(n_);
-      rhs(x_, y_, f_right);
-      add_time_shift(f_left - f_right.head(num_states_), du_dtheta);
-    }
-    k1_stale_ = true;
-    restart_step_control();
-    record_history_limit();
+      d.state_jump |= !(dz.array() == 0).all();
+      y_ += dz;
+      if (base_jump) {
+        d.base_jump = true;
+        d.states.push_back(y_);
+        d.time_sensitivities.push_back(du_dtheta);
+      }
+    });
   }
 
   /**
@@ -868,51 +848,80 @@ class dde_retard_integrator {
    *   sensitivity parameters, or an empty vector if it does not depend on
    *   them
    * @param change changes the system (for example its forcing) when called;
-   *   the integrator evaluates the right hand side before and after it
+   *   a moving change requires the right hand side before and after it
    */
   template <typename Change>
   void change_rhs(const Eigen::VectorXd& du_dtheta, Change&& change) {
-    check_time_sensitivities(du_dtheta);
-    record_history_limit();
-    const bool moves = num_params_ > 0 && du_dtheta.size() > 0
-                       && !(du_dtheta.array() == 0).all();
-    Eigen::VectorXd f_left;
-    if (moves) {
-      ensure_k1();
-      f_left = k1_.head(num_states_);
-    }
-    change();
-    discontinuity& d = discontinuity_here();
-    if (moves) {
-      Eigen::VectorXd f_right(n_);
-      rhs(x_, y_, f_right);
-      add_time_shift(f_left - f_right.head(num_states_), du_dtheta);
-      d.state_jump = true;
-    }
-    k1_stale_ = true;
-    restart_step_control();
-    record_history_limit();
+    apply_action(du_dtheta, [&](auto&) { change(); });
   }
 
  private:
-  void record_history_limit(const Eigen::VectorXd& state,
-                            const Eigen::VectorXd& derivative) {
-    Eigen::VectorXd f = num_params_ > 0 ? derivative : Eigen::VectorXd();
-    if (!history_limits_.empty() && history_limits_.back().time == x_
-        && history_limits_.back().state == state
-        && history_limits_.back().derivative == f) {
-      return;
+  // A fixed action can replace a state before it ever starts a step. Keep
+  // that state without asking the model for a slope there. Only a moving
+  // action needs both slopes immediately, for its sensitivity correction.
+  template <typename Change>
+  void apply_action(const Eigen::VectorXd& du_dtheta, Change&& change) {
+    check_time_sensitivities(du_dtheta);
+    const bool moves = !(du_dtheta.array() == 0).all();
+    if (moves) {
+      ensure_k1();
     }
-    history_limits_.push_back({x_, state, std::move(f)});
+    // Taking an earlier snapshot or reading derivative() must not change
+    // the recorded sequence between two fixed actions.
+    if (!moves && at_action_time()) {
+      append_limit(history_limits_, y_, {});
+    } else {
+      record_current_limit(history_limits_);
+    }
+    discontinuity& d = discontinuity_here();
+    change(d);
+    if (moves) {
+      Eigen::VectorXd f_right(n_);
+      rhs(x_, y_, f_right);
+      add_time_shift((k1_ - f_right).head(num_states_), du_dtheta);
+      d.state_jump = true;
+      record_history_limit(y_, f_right.head(num_states_));
+    }
+    // Even when f_right is known, the augmented derivative must reflect
+    // the corrected sensitivities on the next step.
+    k1_stale_ = true;
+    restart_step_control();
   }
 
-  void record_history_limit() {
+  bool at_action_time() const {
+    return !history_limits_.empty() && history_limits_.back().time == x_;
+  }
+
+  template <typename Limits>
+  void append_limit(Limits& limits, const Eigen::VectorXd& state,
+                    Eigen::VectorXd f) const {
+    if (!limits.empty() && limits.back().time == x_
+        && limits.back().state == state) {
+      auto& slope = limits.back().derivative;
+      if (slope.size() == 0) {
+        slope = std::move(f);
+        return;
+      }
+      if (f.size() == 0 || slope == f) {
+        return;
+      }
+    }
+    limits.push_back({x_, state, std::move(f)});
+  }
+
+  void record_history_limit(const Eigen::VectorXd& state,
+                            const Eigen::VectorXd& derivative) {
+    append_limit(history_limits_, state,
+                 num_params_ > 0 ? derivative : Eigen::VectorXd());
+  }
+
+  template <typename Limits>
+  void record_current_limit(Limits& limits) const {
     Eigen::VectorXd f;
-    if (num_params_ > 0) {
-      ensure_k1();
+    if (num_params_ > 0 && !k1_stale_) {
       f = k1_.head(num_states_);
     }
-    record_history_limit(y_, f);
+    append_limit(limits, y_, std::move(f));
   }
 
   /**
@@ -1185,8 +1194,8 @@ class dde_retard_integrator {
         k1_stale_ = true;
       } else {
         rhs(x_, y_, k1_);
+        record_current_limit(history_limits_);
       }
-      record_history_limit();
     } else {
       while (history_limits_.size() > old_limits) {
         history_limits_.pop_back();
@@ -1212,17 +1221,20 @@ class dde_retard_integrator {
       if (d.time_sensitivities[k - 1].size() > 0) {
         dt_dtheta += d.time_sensitivities[k - 1];
       }
+      if ((dt_dtheta.array() == 0).all()) {
+        // The adjacent steps already supply both limits. No correction
+        // needs lag values that exist only between simultaneous jumps.
+        continue;
+      }
       lags(x_, z_lag, z_lag_deriv);
       z_lag.col(j) = d.states[k - 1];
       system_(x_, y_, z_lag, z_lag_deriv, f_left);
       z_lag.col(j) = d.states[k];
       system_(x_, y_, z_lag, z_lag_deriv, f_right);
       record_history_limit(y_, f_left.head(num_states_));
-      if (!(dt_dtheta.array() == 0).all()) {
-        add_time_shift(f_left.head(num_states_) - f_right.head(num_states_),
-                       dt_dtheta);
-        changed = true;
-      }
+      add_time_shift(f_left.head(num_states_) - f_right.head(num_states_),
+                     dt_dtheta);
+      changed = true;
       record_history_limit(y_, f_right.head(num_states_));
     }
     return changed;
