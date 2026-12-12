@@ -168,6 +168,7 @@ inline void test_matvar_gradient(const ad_tolerances& tols, ResultMV& A_mv_ret,
                                  ResultVM& A_vm_ret,
                                  const std::tuple<MatVarArgs...>& A_mv_tuple,
                                  const std::tuple<VarMatArgs...>& A_vm_tuple) {
+  using stan::math::value_of;
   expect_near_rel("var<Matrix> vs Matrix<var> values", value_of(A_vm_ret),
                   value_of(A_mv_ret), tols.gradient_val_);
   A_vm_ret.adj() = 1;
@@ -189,6 +190,7 @@ inline void test_matvar_gradient(const ad_tolerances& tols, ResultMV& A_mv_ret,
                                  ResultVM& A_vm_ret,
                                  const std::tuple<MatVarArgs...>& A_mv_tuple,
                                  const std::tuple<VarMatArgs...>& A_vm_tuple) {
+  using stan::math::value_of;
   expect_near_rel("var<Matrix> vs Matrix<var> values", value_of(A_vm_ret),
                   value_of(A_mv_ret), tols.gradient_val_);
   for (size_t i = 0; i < A_vm_ret.size(); ++i) {
@@ -213,6 +215,7 @@ inline void test_matvar_gradient(const ad_tolerances& tols, ResultMV& A_mv_ret,
                                  ResultVM& A_vm_ret,
                                  const std::tuple<MatVarArgs...>& A_mv_tuple,
                                  const std::tuple<VarMatArgs...>& A_vm_tuple) {
+  using stan::math::value_of;
   expect_near_rel("var<Matrix> vs Matrix<var> values", value_of(A_vm_ret),
                   value_of(A_mv_ret), tols.gradient_val_);
   for (Eigen::Index j = 0; j < A_mv_ret.cols(); ++j) {

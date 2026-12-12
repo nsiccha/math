@@ -53,6 +53,7 @@ TEST_F(AgradRev, StanMathRev_reduce_sum_value) {
 }
 
 TEST_F(AgradRev, StanMathRev_reduce_sum_gradient) {
+  using stan::math::value_of;
   using stan::math::var;
   using stan::math::test::count_lpdf;
   using stan::math::test::get_new_msg;
@@ -149,6 +150,7 @@ TEST_F(AgradRev, StanMathRev_reduce_sum_grainsize) {
 }
 
 TEST_F(AgradRev, StanMathRev_reduce_sum_nesting_gradient) {
+  using stan::math::value_of;
   using stan::math::var;
   using stan::math::test::get_new_msg;
   using stan::math::test::nesting_count_lpdf;
@@ -199,6 +201,7 @@ TEST_F(AgradRev, StanMathRev_reduce_sum_nesting_gradient) {
 }
 
 TEST_F(AgradRev, StanMathRev_reduce_sum_grouped_gradient) {
+  using stan::math::value_of;
   using stan::math::var;
   using stan::math::test::get_new_msg;
   using stan::math::test::grouped_count_lpdf;
@@ -259,6 +262,7 @@ TEST_F(AgradRev, StanMathRev_reduce_sum_grouped_gradient) {
 }
 
 TEST_F(AgradRev, StanMathRev_reduce_sum_grouped_gradient_eigen) {
+  using stan::math::value_of;
   using stan::math::var;
   using stan::math::test::get_new_msg;
   using stan::math::test::grouped_count_lpdf;
@@ -321,6 +325,7 @@ TEST_F(AgradRev, StanMathRev_reduce_sum_grouped_gradient_eigen) {
 }
 
 TEST_F(AgradRev, StanMathRev_reduce_sum_slice_group_gradient) {
+  using stan::math::value_of;
   using stan::math::var;
   using stan::math::test::get_new_msg;
   using stan::math::test::slice_group_count_lpdf;

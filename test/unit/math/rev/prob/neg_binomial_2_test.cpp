@@ -472,6 +472,7 @@ TEST_F(AgradRev, ProbDistributionsNegBinomial2_derivativesComplexStep) {
   using boost::math::differentiation::complex_step_derivative;
   using stan::math::is_nan;
   using stan::math::neg_binomial_2_lpmf;
+  using stan::math::value_of;
   using stan::math::var;
   using stan::test::internal::expect_near_rel_finite;
 

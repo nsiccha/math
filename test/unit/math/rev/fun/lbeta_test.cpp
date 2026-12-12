@@ -24,6 +24,7 @@ template <class F1, class F2>
 inline void expect_identity(const std::string& msg,
                             const identity_tolerances& tolerances, const F1 lh,
                             const F2 rh, double x_dbl, double y_dbl) {
+  using stan::math::value_of;
   using stan::math::var;
   using stan::test::expect_near_rel;
 

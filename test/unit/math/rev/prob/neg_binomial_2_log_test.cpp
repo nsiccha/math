@@ -516,6 +516,7 @@ TEST_F(AgradRev, ProbDistributionsNegBinomial2Log_derivativesComplexStep) {
   using stan::math::log1p_exp;
   using stan::math::log_sum_exp;
   using stan::math::neg_binomial_2_log_lpmf;
+  using stan::math::value_of;
   using stan::math::var;
 
   std::vector<int> n_to_test = {0, 7, 100, 835, 14238, 385000, 1000000};
