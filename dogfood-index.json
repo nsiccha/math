@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "564c9b27d7f9969b9d626dd0ee4b96a59960e650"
+    "sha": "00d8513b89e474af33c419aeedd44ded7c1ff0a9"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "5263acd3a072d5a838ce842d969fa9afdf49b9d9"
   },
-  "prepared_at": "2026-12-12T17:35:45Z",
+  "prepared_at": "2026-12-12T20:31:59Z",
   "problems": [
     {
       "id": "dde-core",
@@ -341,9 +341,16 @@
             "original": [
               "8e1f93f7c9fb06e7a2c0b2f821ab39d9162ae44a"
             ]
+          },
+          {
+            "sha": "00d8513b89e474af33c419aeedd44ded7c1ff0a9",
+            "title": "Pull nsiccha/torsten_math dogfood 12c7ca9 for one-dose DDE steady-state recurrence",
+            "original": [
+              "00d8513b89e474af33c419aeedd44ded7c1ff0a9"
+            ]
           }
         ],
-        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit. The hooks' global using-directive also makes Torsten's internal namespace visible at global scope, where it collides with the internal namespace of Math's vector RNG test helper in tests that include stan/math.hpp first; a December 5 commit names the helper's namespace from the global scope, leaving the directive in place because Torsten's own tests rely on it. The same directive exposes Torsten's value_of overloads. Function-local using declarations select stan::math::value_of in the matrix gradient helper and the affected reverse-mode tests, preserving Torsten's global names for existing callers."
+        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit. The hooks' global using-directive also makes Torsten's internal namespace visible at global scope, where it collides with the internal namespace of Math's vector RNG test helper in tests that include stan/math.hpp first; a December 5 commit names the helper's namespace from the global scope, leaving the directive in place because Torsten's own tests rely on it. The same directive exposes Torsten's value_of overloads. Function-local using declarations select stan::math::value_of in the matrix gradient helper and the affected reverse-mode tests, preserving Torsten's global names for existing callers. The next subtree update checks that the solution and its derivatives recur one dosing interval earlier, even for time-dependent models."
       },
       "depends_on": [
         "dde-core",
@@ -353,8 +360,8 @@
         {
           "name": "Embedded Torsten Math revision",
           "repo": "nsiccha/torsten_math",
-          "sha": "bcdb7b8bd7a440aee597d186a96157ff765930fa",
-          "why": "The current Math subtree exactly matches this published Torsten revision, the tip of the Torsten fork's dogfood branch. Its delay solver calls the retained-history snapshots of the dde-history-snapshots record, so this revision does not compile without them. Earlier Jacobian, recoverable-error, rk45 tolerance, audit and unit-scale event changes are retained."
+          "sha": "12c7ca9595ded2ace0b6bbac217669da53b307a4",
+          "why": "The embedded tree matches this Torsten revision exactly. Its steady-state solver uses Stan Math’s retained delay history and the time translation of sensitivities to check recurrence one dose apart."
         },
         {
           "name": "Stan language signatures for the PMX DDE solver",
@@ -466,6 +473,28 @@
           ],
           "result": "passed",
           "detail": "All 66 tests passed in 16 files. Before the fix, GCC found ambiguous value_of calls in both multivariate Student-t tests, lbeta and both negative binomial tests. Clang confirmed the same problem in multi_normal and reduce_sum. The run covered all 11 mixed-mode probability files that use this helper (33 tests), the helper itself (14), reduce_sum (9), lbeta (2) and the two negative binomial files (8). This includes the 16 tests previously checked with temporary edits for the large-shape fix."
+        },
+        {
+          "base": "5263acd3a072d5a838ce842d969fa9afdf49b9d9",
+          "native_build": "Stan Math 00d8513b89e474af33c419aeedd44ded7c1ff0a9, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true",
+          "result": "passed",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_dde_controls_test.cpp",
+            "stan/math/torsten/test/unit/pmx_dde_history_test.cpp",
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_jacobian_test.cpp",
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_test.cpp",
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_typed_test.cpp"
+          ],
+          "detail": "All 65 tests in the five Torsten DDE files passed, including the ten history tests. The Torsten tree matches 12c7ca9595ded2ace0b6bbac217669da53b307a4."
+        },
+        {
+          "base": "5263acd3a072d5a838ce842d969fa9afdf49b9d9",
+          "native_build": "Stan Math 00d8513b89e474af33c419aeedd44ded7c1ff0a9, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true, -DSTAN_MATH_CHECK_USER_JACOBIAN",
+          "result": "passed",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_jacobian_test.cpp"
+          ],
+          "detail": "All six analytic Jacobian tests passed again with the optional Jacobian checks enabled."
         }
       ]
     },
@@ -1852,7 +1881,7 @@
       "id": "torsten-dde-periodic-history-convergence",
       "role": "fix",
       "title": "pmx_solve_dde_rk45 accepts a periodic steady state before the delayed response has converged",
-      "summary": "For a steady-state dose with an interval (ss = 1, II > 0) the delay solver stopped the burn-in once the state at two successive doses agreed within the steady-state tolerances. The state between doses, which the delay carries forward, and the parameter sensitivities were not compared, so the burn-in could stop before a delayed response had arrived, return unconverged gradients, or accept an orbit that repeats only every two intervals. Acceptance now compares the whole retained delay window, its sensitivities and the limits at each dose between adjacent periods, and a regimen that does not converge within the period limit raises an error.",
+      "summary": "The delay solver used to stop burn-in when the states at successive doses agreed, even if the intervening histories or sensitivities still differed. It now compares the complete delay windows, including both sides of each action, after two burn-ins of different lengths ending at the same dose time. Time-dependent forcing also needs the separate one-dose recurrence check.",
       "repairs": [],
       "upstream_refs": [],
       "fix": {
@@ -2201,6 +2230,59 @@
           ],
           "result": "passed",
           "detail": "All 121 tests passed across five Stan Math and five Torsten DDE files. The Math tests cover startup, restart, simultaneous actions and propagation through a delayed crossing. The Torsten tests cover dosing, solver controls, Jacobians and steady-state history."
+        }
+      ]
+    },
+    {
+      "id": "torsten-dde-one-dose-recurrence",
+      "role": "fix",
+      "title": "Time-dependent forcing can hide alternating DDE states or sensitivities at steady state",
+      "summary": "Two burn-ins ending at the same time can agree even when the response or its derivatives alternate between doses. For a positive dosing interval, pmx_solve_dde_rk45 now also compares the full delay window one interval earlier, accounting for a variable interval in the derivatives. A separate error reports when the allowed burn-in cannot cover the delay window.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "00d8513b89e474af33c419aeedd44ded7c1ff0a9",
+            "title": "Pull nsiccha/torsten_math dogfood 12c7ca9 for one-dose DDE steady-state recurrence",
+            "original": [
+              "00d8513b89e474af33c419aeedd44ded7c1ff0a9"
+            ]
+          }
+        ],
+        "why_together": "The subtree pull shifts the model and analytic Jacobian clocks together, applies the phase correction to the earlier sensitivities, and checks both histories on the same event grid. It includes the diagnostics, documentation and tests for the steady-state rules."
+      },
+      "depends_on": [
+        "torsten-integration",
+        "torsten-dde-periodic-history-convergence"
+      ],
+      "requires": [
+        {
+          "name": "Torsten DDE one-dose recurrence check",
+          "repo": "nsiccha/torsten_math",
+          "sha": "12c7ca9595ded2ace0b6bbac217669da53b307a4",
+          "why": "This revision supplies the solver and regression tests in the embedded subtree."
+        }
+      ],
+      "validation": [
+        {
+          "base": "5263acd3a072d5a838ce842d969fa9afdf49b9d9",
+          "native_build": "Stan Math 564c9b27d7f9969b9d626dd0ee4b96a59960e650, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true headers with the new history tests",
+          "result": "failed",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_dde_history_test.cpp"
+          ],
+          "detail": "Negative control with the three previous Torsten headers. Five of ten tests failed as expected. The old solver accepted alternating states, alternating sensitivities and an interval derivative that did not recur. Two other tests caught the old error messages. The long transient and the reset-and-dose controls passed."
+        },
+        {
+          "base": "5263acd3a072d5a838ce842d969fa9afdf49b9d9",
+          "native_build": "Stan Math 00d8513b89e474af33c419aeedd44ded7c1ff0a9, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true",
+          "result": "passed",
+          "tests": [
+            "stan/math/torsten/test/unit/pmx_dde_history_test.cpp"
+          ],
+          "detail": "All ten history tests in the same DDE run passed. They cover alternating states and sensitivities with automatic and analytic Jacobians, one-period forcing against a long transient and a closed form, insufficient history, and reset-and-dose with both steady-state flags."
         }
       ]
     }
