@@ -31,7 +31,8 @@ struct dde_history_piece {
 struct dde_history_limit {
   double time;
   Eigen::VectorXd state;
-  // Only needed for phase sensitivities, so empty for a primitive system.
+  // Slope of a one-sided trajectory or a moving action. Empty for a
+  // primitive system and for a fixed intermediate state with no time span.
   Eigen::VectorXd derivative;
 };
 
@@ -165,6 +166,11 @@ class dde_history_snapshot {
   Eigen::VectorXd phase_value(const dde_history_limit& limit,
                               const Eigen::VectorXd& dt) const {
     Eigen::VectorXd out = limit.state;
+    // Between simultaneous fixed actions there is no trajectory to shift.
+    // Its stored sensitivity is already the derivative at that fixed time.
+    if (limit.derivative.size() == 0) {
+      return out;
+    }
     for (Eigen::Index p = 0; p < dt.size(); ++p) {
       out.segment((p + 1) * num_states_, num_states_)
           += dt(p) * limit.derivative;
@@ -296,6 +302,8 @@ inline dde_history_polynomial dde_history_rebase(
  * Endpoints must match exactly in floating-point arithmetic; missing coverage
  * throws rather than accepting an overlap. Action times are not coalesced by
  * a tolerance: even a narrow interval between displaced jumps is inspected.
+ * Phase shifts apply to the two trajectory limits and moving actions.
+ * Intervening fixed-time states are compared at their action time.
  * Work is linear in the combined piece/action counts times state dimension.
  * Snapshots must use the same augmented-state and parameter ordering.
  */

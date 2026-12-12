@@ -66,6 +66,27 @@ stan::math::internal::dde_history_snapshot quadratic_history(double p_value,
   return it.snapshot_history();
 }
 
+// A dose must precede the first evaluation. For the crossing test, zero
+// is outside the domain of the lagged argument as well.
+struct positive_state_rhs {
+  int& calls;
+  bool positive_lag = false;
+
+  template <typename T_t, typename T_y, typename T_lag, typename T_p>
+  auto operator()(const T_t&, const T_y& y, const T_lag& lag, std::ostream*,
+                  const T_p& p) const {
+    ++calls;
+    stan::math::check_positive("positive_state_rhs", "y", y(0));
+    if (positive_lag) {
+      stan::math::check_positive("positive_state_rhs", "lag", lag(0, 0));
+    }
+    Eigen::Matrix<stan::return_type_t<T_t, T_y, T_lag, T_p>, Eigen::Dynamic, 1>
+        out(1);
+    out(0) = p * (1 + lag(0, 0)) / y(0);
+    return out;
+  }
+};
+
 struct history_rate_system {
   double rate = 0;
   size_t size() const { return 2; }
@@ -253,6 +274,106 @@ TEST_F(AgradRev, dde_retard_integrator_unit_jump_sensitivities) {
   }
   // at t = tau the state is the right limit
   EXPECT_NEAR(out[1](2), a_val, 1e-9);
+}
+
+TEST_F(AgradRev, dde_fixed_first_jump_and_restart_from_zero_history) {
+  int calls = 0;
+  positive_state_rhs rhs{calls};
+  var p = 1;
+  const auto y0 = vec({0});
+  const auto tau = vec({1});
+  using system_t
+      = coupled_dde_system<positive_state_rhs, double, Eigen::VectorXd, var>;
+  system_t system(rhs, y0, tau, nullptr, p);
+  dde_retard_integrator<system_t> it("fixed", system, {1}, 1e-11, 1e-11,
+                                     100000);
+  const auto zero = vec({0, 0});
+  for (double t : {0.0, 2.0}) {
+    calls = 0;
+    it.start(t, zero, zero);
+    it.jump(vec({1, 0}), Eigen::VectorXd());
+    it.advance_to(t);
+    EXPECT_EQ(calls, 0);
+    it.advance_to(t + 0.5);
+    // Through the first half delay y(t+s) = sqrt(1 + 2 p s).
+    EXPECT_NEAR(it.state()(0), std::sqrt(2.0), 1e-9);
+    EXPECT_NEAR(it.state()(1), 0.5 / std::sqrt(2.0), 1e-9);
+    const auto history = it.snapshot_history();
+    EXPECT_EQ(history.value(t, dde_history_side::left, vec({1}))(1), 0);
+    EXPECT_EQ(history.value(t, dde_history_side::right, vec({1}))(1), 1);
+  }
+  // Real evaluations at zero still report the model's domain error.
+  it.start(3, zero, zero);
+  EXPECT_THROW_MSG(it.derivative(), std::domain_error, "positive_state_rhs");
+  EXPECT_THROW_MSG(it.jump(vec({1, 0}), vec({1})), std::domain_error,
+                   "positive_state_rhs");
+  it.start(4, zero, zero);
+  it.jump(vec({-1, 0}), vec({0}));
+  EXPECT_THROW_MSG(it.advance_to(4.5), std::domain_error, "positive_state_rhs");
+}
+
+TEST_F(AgradRev, dde_simultaneous_fixed_actions_and_their_delayed_crossing) {
+  int calls = 0;
+  positive_state_rhs rhs{calls, true};
+  var p = 1;
+  const auto y0 = vec({1});
+  const auto tau = vec({1});
+  using system_t
+      = coupled_dde_system<positive_state_rhs, double, Eigen::VectorXd, var>;
+  system_t system(rhs, y0, tau, nullptr, p);
+  dde_retard_integrator<system_t> it("fixed", system, {1}, 1e-11, 1e-11,
+                                     100000);
+  it.start(0, vec({1, 0}), vec({1, 0}));
+  it.advance_to(0.25);
+  const int before = calls;
+  const Eigen::VectorXd reset = -it.state();
+  it.jump(reset, vec({0}));
+  it.change_rhs(Eigen::VectorXd(), [] {});
+  it.jump(vec({1, 0}), Eigen::VectorXd());
+  EXPECT_EQ(calls, before);
+  const auto end = it.snapshot_history();
+  EXPECT_NEAR(end.value(0.25, dde_history_side::left)(0), std::sqrt(2.0), 1e-9);
+  EXPECT_EQ(end.value(0.25, dde_history_side::right, vec({1}))(1), 2);
+  it.advance_to(0.5);
+  EXPECT_NEAR(it.state()(0), std::sqrt(2.0), 1e-9);
+  EXPECT_NEAR(it.state()(1), 0.5 / std::sqrt(2.0), 1e-9);
+  // The zero is retained in order, but it never becomes a lag on a step.
+  it.advance_to(1.25);
+  const auto history = it.snapshot_history();
+  ASSERT_GE(history.limits().size(), 3);
+  EXPECT_NEAR(history.limits()[0].state(0), std::sqrt(2.0), 1e-9);
+  EXPECT_EQ(history.limits()[1].state(0), 0);
+  EXPECT_EQ(history.limits()[2].state(0), 1);
+  const auto left = dde_history_side::left;
+  const auto right = dde_history_side::right;
+  const auto dt = vec({1});
+  EXPECT_NEAR(history.value(0.25, left, dt)(1), 2.5 / std::sqrt(2.0), 1e-9);
+  EXPECT_EQ(history.value(0.25, right, dt)(1), 2);
+  EXPECT_NEAR(history.value(1.25, left, dt)(1)
+                  - history.value(1.25, right, dt)(1),
+              (std::sqrt(2.0) - 1) / it.state()(0), 1e-9);
+  stan::math::internal::dde_history_translation phase{0, dt, dt};
+  const auto same = compare_history(history, history, phase);
+  EXPECT_LT(same.max_abs_difference.maxCoeff(), 1e-12);
+  it.advance_to(1.5);
+  EXPECT_TRUE(it.state().allFinite());
+}
+
+TEST_F(AgradRev, dde_fixed_jump_followed_by_change_of_forcing) {
+  history_rate_system system;
+  dde_retard_integrator<history_rate_system> it("fixed", system, {1}, 1e-11,
+                                                1e-11, 100000);
+  it.start(0, vec({0, 0}), vec({0, 0}));
+  it.jump(vec({1, 3}), vec({0}));
+  const auto saved = it.snapshot_history();
+  it.change_rhs(vec({0}), [&] { system.rate = 2; });
+  const auto after = it.snapshot_history();
+  it.advance_to(0.5);
+  const auto integrated = it.snapshot_history();
+  const auto right = dde_history_side::right;
+  EXPECT_EQ(saved.value(0, right, vec({1}))(1), 3);
+  EXPECT_EQ(after.value(0, right, vec({1}))(1), 5);
+  EXPECT_EQ(integrated.value(0, right, vec({1}))(1), 5);
 }
 
 TEST_F(AgradRev, dde_history_phase_sensitivities_and_finite_differences) {
