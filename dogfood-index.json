@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "8e1f93f7c9fb06e7a2c0b2f821ab39d9162ae44a"
+    "sha": "564c9b27d7f9969b9d626dd0ee4b96a59960e650"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
     "sha": "5263acd3a072d5a838ce842d969fa9afdf49b9d9"
   },
-  "prepared_at": "2026-12-12T12:45:37Z",
+  "prepared_at": "2026-12-12T17:35:45Z",
   "problems": [
     {
       "id": "dde-core",
@@ -2156,6 +2156,51 @@
           "native_build": "BridgeStan 2.9.0 with Stan Math 48f565054e2800157c1929d95e5beced3b13781a (before: BridgeStan's bundled Stan Math, identical to 78ef8fdc7441235a7884b4db8e3aa098d35c6919 in every file the pull request changes)",
           "result": "passed",
           "detail": "A Stan model with 8 counts, mu = 10.5 and phi = 1/cv^2, sampled as log(cv). At cv = 1e-7 (phi = 1e14), d logp / d log(cv) went from 4.26, 5.15 and 7.82 (neg_binomial_2, neg_binomial_2_log, neg_binomial_2_log_glm) to -3.3e-13, -1.6e-13 and -3.6e-13; the exact value is -3.5e-13 (mpmath, 60 digits). At cv = 1e-8 the GLM's log density went from 0 to the correct -19.1100650366."
+        }
+      ]
+    },
+    {
+      "id": "dde-fixed-time-jump-gradients",
+      "role": "fix",
+      "title": "Enabling gradients can make a fixed-time dose fail from zero history",
+      "summary": "A parameterized delay equation can have a valid trajectory after a dose even if the model is undefined at zero. Recording history used to evaluate the model before a fixed initial dose or between simultaneous actions, so differentiation could throw even when prediction worked. The solver now retains those states and their sensitivities without requesting an intermediate slope, while preserving the corrections for moving events.",
+      "repairs": [],
+      "upstream_refs": [],
+      "fix": {
+        "branch": "dogfood",
+        "commits": [
+          {
+            "sha": "c43777a2fc7747d9cdbb7eaaa063b4fc3211a48c",
+            "title": "Avoid evaluating the DDE model between fixed-time actions",
+            "original": [
+              "c43777a2fc7747d9cdbb7eaaa063b4fc3211a48c"
+            ]
+          }
+        ],
+        "why_together": "The integrator and history comparison share the representation of intermediate states. One commit updates both and adds reverse-mode tests for fixed jumps, delayed crossings and domain errors."
+      },
+      "depends_on": [
+        "dde-history-snapshots"
+      ],
+      "requires": [],
+      "validation": [
+        {
+          "base": "5263acd3a072d5a838ce842d969fa9afdf49b9d9",
+          "native_build": "Stan Math 564c9b27d7f9969b9d626dd0ee4b96a59960e650, Linux x86_64, GCC 15.2.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1, SUNDIALS 6.1.1",
+          "tests": [
+            "test/unit/math/prim/functor/dde_retard_integrator_test.cpp",
+            "test/unit/math/rev/functor/dde_retard_integrator_rev_test.cpp",
+            "test/unit/math/prim/functor/dde_rk45_test.cpp",
+            "test/unit/math/rev/functor/dde_rk45_rev_test.cpp",
+            "test/unit/math/rev/functor/dde_jacobian_rev_test.cpp",
+            "stan/math/torsten/test/unit/pmx_dde_controls_test.cpp",
+            "stan/math/torsten/test/unit/pmx_dde_history_test.cpp",
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_jacobian_test.cpp",
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_test.cpp",
+            "stan/math/torsten/test/unit/pmx_solve_dde_rk45_typed_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 121 tests passed across five Stan Math and five Torsten DDE files. The Math tests cover startup, restart, simultaneous actions and propagation through a delayed crossing. The Torsten tests cover dosing, solver controls, Jacobians and steady-state history."
         }
       ]
     }
