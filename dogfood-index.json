@@ -3,14 +3,14 @@
   "line": {
     "repo": "nsiccha/math",
     "ref": "dogfood",
-    "sha": "48f565054e2800157c1929d95e5beced3b13781a"
+    "sha": "8e1f93f7c9fb06e7a2c0b2f821ab39d9162ae44a"
   },
   "upstream": {
     "repo": "stan-dev/math",
     "ref": "develop",
-    "sha": "e78c44c530a6313191bc7fceb0f5a1f0faeed487"
+    "sha": "5263acd3a072d5a838ce842d969fa9afdf49b9d9"
   },
-  "prepared_at": "2026-12-07T07:09:01Z",
+  "prepared_at": "2026-12-12T12:45:37Z",
   "problems": [
     {
       "id": "dde-core",
@@ -334,9 +334,16 @@
             "original": [
               "78ef8fdc7441235a7884b4db8e3aa098d35c6919"
             ]
+          },
+          {
+            "sha": "8e1f93f7c9fb06e7a2c0b2f821ab39d9162ae44a",
+            "title": "Disambiguate value_of in Stan Math tests with Torsten enabled",
+            "original": [
+              "8e1f93f7c9fb06e7a2c0b2f821ab39d9162ae44a"
+            ]
           }
         ],
-        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit. The hooks' global using-directive also makes Torsten's internal namespace visible at global scope, where it collides with the internal namespace of Math's vector RNG test helper in tests that include stan/math.hpp first; a December 5 commit names the helper's namespace from the global scope, leaving the directive in place because Torsten's own tests rely on it."
+        "why_together": "The initial import and build hooks expose Torsten in Math. The first update brings in the dosing DDE solver and analytical compartment fixes. The second updates the dosing schedule and coupled solver. Math develop now supplies the shared ARKODE build rules. The December audit import brings four published component repairs with their regression tests through one subtree merge. The next import brings the two unit-scale event repairs through one subtree merge. The December 5 import brings the delay solver's step-count validation and its retained-history steady-state check through one subtree merge; it needs the dde-history-snapshots capability, merged from dde-solver in the parent commit. The hooks' global using-directive also makes Torsten's internal namespace visible at global scope, where it collides with the internal namespace of Math's vector RNG test helper in tests that include stan/math.hpp first; a December 5 commit names the helper's namespace from the global scope, leaving the directive in place because Torsten's own tests rely on it. The same directive exposes Torsten's value_of overloads. Function-local using declarations select stan::math::value_of in the matrix gradient helper and the affected reverse-mode tests, preserving Torsten's global names for existing callers."
       },
       "depends_on": [
         "dde-core",
@@ -435,6 +442,30 @@
           ],
           "result": "passed",
           "detail": "All 195 tests in the 42 files passed, including hmm_latent_rng_test 4 of 4. Before this commit, hmm_latent_rng_test did not compile on dogfood (reference to 'internal' is ambiguous, three times); it was the only test file affected. Moving the directive into namespace stan::math instead was tried and rejected: six of Torsten's own unit test files then no longer compile."
+        },
+        {
+          "base": "5263acd3a072d5a838ce842d969fa9afdf49b9d9",
+          "native_build": "Stan Math 8e1f93f7c9fb06e7a2c0b2f821ab39d9162ae44a, Linux x86_64, GCC 13.3.0, C++17, -O1, STAN_THREADS=true, Eigen 5.0.1",
+          "tests": [
+            "test/unit/math/mix/prob/multi_student_t_test.cpp",
+            "test/unit/math/mix/prob/multi_student_t_cholesky_test.cpp",
+            "test/unit/math/rev/fun/lbeta_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_test.cpp",
+            "test/unit/math/rev/prob/neg_binomial_2_log_test.cpp",
+            "test/unit/math/rev/functor/reduce_sum_test.cpp",
+            "test/unit/math/test_ad_matvar_test.cpp",
+            "test/unit/math/mix/prob/inv_wishart_cholesky_test.cpp",
+            "test/unit/math/mix/prob/inv_wishart_test.cpp",
+            "test/unit/math/mix/prob/matrix_normal_prec_test.cpp",
+            "test/unit/math/mix/prob/multi_gp_test.cpp",
+            "test/unit/math/mix/prob/multi_normal_cholesky_test.cpp",
+            "test/unit/math/mix/prob/multi_normal_prec_test.cpp",
+            "test/unit/math/mix/prob/multi_normal_test.cpp",
+            "test/unit/math/mix/prob/wishart_cholesky_test.cpp",
+            "test/unit/math/mix/prob/wishart_test.cpp"
+          ],
+          "result": "passed",
+          "detail": "All 66 tests passed in 16 files. Before the fix, GCC found ambiguous value_of calls in both multivariate Student-t tests, lbeta and both negative binomial tests. Clang confirmed the same problem in multi_normal and reduce_sum. The run covered all 11 mixed-mode probability files that use this helper (33 tests), the helper itself (14), reduce_sum (9), lbeta (2) and the two negative binomial files (8). This includes the 16 tests previously checked with temporary edits for the large-shape fix."
         }
       ]
     },
@@ -2099,7 +2130,7 @@
             "test/unit/math/rev/prob/neg_binomial_test.cpp"
           ],
           "result": "passed",
-          "detail": "All 360 tests in these 56 files passed, among them the pull request's new large_shapes, digamma_diff and log_rising_factorial tests. The run covered the 61 test files the pull request affects; the other five do not compile on dogfood with or without this change (an unqualified value_of that Torsten's global using-directive makes ambiguous) and are the next entry."
+          "detail": "All 360 tests in these 56 files passed, among them the pull request's new large_shapes, digamma_diff and log_rising_factorial tests. Five other files in the 61-file run failed to compile both before and after the merge because Torsten made value_of ambiguous."
         },
         {
           "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
@@ -2112,7 +2143,7 @@
             "test/unit/math/rev/prob/neg_binomial_2_log_test.cpp"
           ],
           "result": "passed",
-          "detail": "With only the unqualified value_of calls qualified as stan::math::value_of (in these files and in test/unit/math/test_ad_matvar.hpp), all 16 tests passed (3, 3, 2, 4 and 4). On dogfood before this change the same five files fail to compile in the same way; fixing them is separate dogfood upkeep."
+          "detail": "With only the unqualified value_of calls qualified as stan::math::value_of (in these files and in test/unit/math/test_ad_matvar.hpp), all 16 tests passed (3, 3, 2, 4 and 4). That run used temporary test edits. The torsten-integration record documents the permanent fix and the rerun of these five files."
         },
         {
           "base": "e78c44c530a6313191bc7fceb0f5a1f0faeed487",
